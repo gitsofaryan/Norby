@@ -5,6 +5,9 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { LoadingProvider } from "@/hooks/useLoading";
 import { MapProvider } from "@/components/Map/MapProvider";
+import { CallOverlay } from "@/components/Map/CallOverlay";
+import { IncomingCallModal } from "@/components/Map/overlays/IncomingCallModal";
+import { ActiveCallHUD } from "@/components/Map/overlays/ActiveCallHUD";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -72,6 +75,11 @@ export default function RootLayout({
                   {children}
                 </main>
                 <BottomNav />
+                {/* Call UI lives outside the map page so calls ring and keep
+                    their audio while the user is on chat/profile screens. */}
+                <CallOverlay />
+                <IncomingCallModal />
+                <ActiveCallHUD />
               </MapProvider>
             </LoadingProvider>
           </ErrorBoundary>

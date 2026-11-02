@@ -151,7 +151,7 @@ interface MapContextType {
 const MapContext = createContext<MapContextType | undefined>(undefined);
 
 export function MapProvider({ children }: { children: React.ReactNode }) {
-  const { isSignedIn, user, profile, blockUser } = useAuth();
+  const { isSignedIn, isLoading: isAuthLoading, user, profile, blockUser } = useAuth();
 
   const [anonDetails, setAnonDetails] = useState<{ id: string; handle: string } | null>(null);
 
@@ -186,6 +186,9 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     "anon";
 
   const handle = profile?.handle || user?.username || anonDetails?.handle || "";
+  // Only expose an id to the live socket once identity is settled; otherwise the
+  // socket registers as "anon" (shared by every loading client) and reconnects.
+  const isIdentityReady = !isAuthLoading && (!!user || !!anonDetails);
   const vibeEmoji = profile?.vibeEmoji || "☕";
   const myAvatarUrl =
     profile?.avatar_url || (user ? getAvatarUrl(user.username) : getAvatarUrl("anon"));
@@ -437,7 +440,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
 
   // Socket
   const socket = useSocket({
-    userId: myUserId,
+    userId: isIdentityReady ? myUserId : "",
     handle,
     vibeEmoji,
     avatarUrl: myAvatarUrl,
