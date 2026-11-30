@@ -4,6 +4,19 @@ import { createClient } from "redis";
 import { z } from "zod";
 import * as client from "prom-client";
 import crypto from "crypto";
+import { verifyWsTicket } from "../lib/ws-auth";
+import {
+  clampRange,
+  filterHotspotsForViewer,
+  filterUsersForViewer,
+  haversineKm,
+  sanitizeInput,
+  toPublicHotspot,
+  toPublicUser,
+  withinKm,
+} from "./privacy";
+
+export { sanitizeInput };
 
 // ── Metrics Configuration ────────────────────────────────────────────────────
 client.collectDefaultMetrics({ prefix: "norby_socket_" });
@@ -51,15 +64,47 @@ function logEvent(action: string, metadata: Record<string, any> = {}) {
   console.log(JSON.stringify(logObj));
 }
 
-export function sanitizeInput(input: string | undefined | null): string {
-  if (!input) return "";
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#x27;")
-    .replace(/\//g, "&#x2F;");
+/**
+ * True when either side has blocked the other. Reads the live profiles so a
+ * block is enforced on the server instead of only being filtered by clients.
+ */
+async function blockedBetween(
+  userId: string,
+  targetId: string,
+): Promise<boolean> {
+  if (!userId || !targetId || userId === targetId) return false;
+
+  // The authoritative check: block lists the server itself has seen.
+  if (
+    blocksLocal.get(userId)?.has(targetId) ||
+    blocksLocal.get(targetId)?.has(userId)
+  ) {
+    return true;
+  }
+
+  let aBlocks: string[] =
+    Array.from(clientsLocal.values()).find((u) => u.user_id === userId)
+      ?.blockedUsers || [];
+  let bBlocks: string[] =
+    Array.from(clientsLocal.values()).find((u) => u.user_id === targetId)
+      ?.blockedUsers || [];
+
+  if (useRedis && redisPub) {
+    try {
+      const raw = await redisPub.hmGet("norby:active_users", [
+        userId,
+        targetId,
+      ]);
+      const a = raw?.[0] ? JSON.parse(raw[0]) : null;
+      const b = raw?.[1] ? JSON.parse(raw[1]) : null;
+      if (Array.isArray(a?.blockedUsers)) aBlocks = a.blockedUsers;
+      if (Array.isArray(b?.blockedUsers)) bBlocks = b.blockedUsers;
+    } catch {
+      // Fall back to whatever the local connection registry knows.
+    }
+  }
+
+  return aBlocks.includes(targetId) || bBlocks.includes(userId);
 }
 
 async function userExists(userId: string): Promise<boolean> {
@@ -68,6 +113,40 @@ async function userExists(userId: string): Promise<boolean> {
     return !!exists;
   }
   return Array.from(clientsLocal.values()).some((u) => u.user_id === userId);
+}
+
+/**
+ * True when the two users have an accepted chat request in either direction.
+ * Direct messages are only allowed between connected people.
+ */
+async function connectionAccepted(a: string, b: string): Promise<boolean> {
+  if (!a || !b || a === b) return false;
+
+  const matches = (request: ChatRequest) =>
+    request.status === "accepted" &&
+    ((request.sender_id === a && request.target_id === b) ||
+      (request.sender_id === b && request.target_id === a));
+
+  if (useRedis && redisPub) {
+    try {
+      const raw = await redisPub.zRange(`norby:chat_reqs:${a}`, 0, -1);
+      for (const entry of raw) {
+        try {
+          if (matches(JSON.parse(entry) as ChatRequest)) return true;
+        } catch {
+          // Ignore a malformed historical entry.
+        }
+      }
+      return false;
+    } catch {
+      // Fall back to the local registry below.
+    }
+  }
+
+  for (const request of chatRequestsLocal.values()) {
+    if (matches(request)) return true;
+  }
+  return false;
 }
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3001;
@@ -264,6 +343,25 @@ const RequestChatsSchema = z.object({
   user_id: z.string().optional(),
 });
 
+const AuthSchema = z.object({
+  type: z.literal("auth"),
+  token: z.string().min(10).max(4096),
+});
+
+const ReportUserSchema = z.object({
+  type: z.literal("report_user"),
+  target_user_id: z.string().min(1).max(64),
+  reason: z.enum([
+    "harassment",
+    "spam",
+    "impersonation",
+    "underage",
+    "inappropriate",
+    "other",
+  ]),
+  note: z.string().max(500).optional().nullable(),
+});
+
 // ── Call Signaling Schemas ──
 const CallRequestSchema = z.object({
   type: z.literal("call_request"),
@@ -283,6 +381,8 @@ const CallResponseSchema = z.object({
 const CallEndSchema = z.object({
   type: z.literal("call_end"),
   target_user_id: z.string(),
+  // Relayed back to the peer so it knows which remote stream to tear down.
+  sender_id: z.string().optional(),
 });
 
 // ── WebRTC Signaling Schemas ──
@@ -321,6 +421,8 @@ const IncomingMessageSchema = z.discriminatedUnion("type", [
   SendDirectMessageSchema,
   DirectMessageTypingSchema,
   RequestChatsSchema,
+  AuthSchema,
+  ReportUserSchema,
   RTCOfferSchema,
   RTCAnswerSchema,
   RTCICECandidateSchema,
@@ -339,6 +441,25 @@ const rateLimits = new Map<WebSocket, { count: number; resetAt: number }>();
 // Chat state (local fallback)
 const chatRequestsLocal = new Map<string, ChatRequest>(); // key: "senderId:targetId"
 const directMessagesLocal = new Map<string, DirectMessage[]>(); // key: "sortedUserA:sortedUserB"
+
+// Server-owned block lists, derived from the profile payload but never trusted
+// as the only copy at decision time. Cleared when a user disconnects.
+const blocksLocal = new Map<string, Set<string>>();
+
+// Short-lived single-use ticket registry: jti -> expiry (ms).
+const usedTickets = new Map<string, number>();
+
+// Reports are kept in memory for the local fallback (and mirrored to Redis when
+// available). A durable moderation store replaces this when reporting goes live.
+interface UserReport {
+  id: string;
+  reporter_id: string;
+  target_id: string;
+  reason: string;
+  note: string;
+  created_at: number;
+}
+const reportsLocal: UserReport[] = [];
 
 // ── Redis Clients ────────────────────────────────────────────────────────────
 let redisPub: ReturnType<typeof createClient> | null = null;
@@ -391,10 +512,7 @@ setInterval(async () => {
       }
     }
     if (changed) {
-      broadcastLocal({
-        type: "hotspots_list",
-        hotspots: Array.from(hotspotsLocal.values()),
-      });
+      broadcastHotspotList(Array.from(hotspotsLocal.values()));
     }
 
     // Prune local expired chat requests
@@ -460,6 +578,36 @@ function broadcastLocal(msg: object) {
       client.send(payload);
       metricMessagesSent.inc({ type: "local_broadcast" });
     }
+  });
+}
+
+/** Block lists of every currently connected user, keyed by user id. */
+function localBlockLists(): Map<string, string[]> {
+  const lists = new Map<string, string[]>();
+  for (const info of clientsLocal.values()) {
+    if (info.blockedUsers?.length) lists.set(info.user_id, info.blockedUsers);
+  }
+  return lists;
+}
+
+/**
+ * Sends the hotspot list to every client with that client's own view of it.
+ * A global broadcast used to hand every exact hotspot coordinate, guest roster
+ * and private chat log to every connected socket, including users with no
+ * location and users far outside the radar range.
+ */
+function broadcastHotspotList(hotspots: Hotspot[]) {
+  const hostBlockedUsers = localBlockLists();
+  wss.clients.forEach((client) => {
+    if (client.readyState !== WebSocket.OPEN) return;
+    const viewer = clientsLocal.get(client);
+    const visible = viewer
+      ? filterHotspotsForViewer(hotspots, viewer, { hostBlockedUsers }).map(
+          (hotspot) => toPublicHotspot(hotspot, viewer.user_id),
+        )
+      : [];
+    client.send(JSON.stringify({ type: "hotspots_list", hotspots: visible }));
+    metricMessagesSent.inc({ type: "hotspots_list" });
   });
 }
 
@@ -564,24 +712,6 @@ async function publishHotspotUpdate() {
 }
 
 // ── Secure Sync & Broadcast Helpers ──────────────────────────────────────────
-function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
-  if (Math.abs(lat1 - lat2) > 0.35 || Math.abs(lon1 - lon2) > 0.35) {
-    return 999999;
-  }
-
-  const R = 6371; // Radius of the earth in km
-  const dLat = (lat2 - lat1) * (Math.PI / 180);
-  const dLon = (lon2 - lon1) * (Math.PI / 180);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * (Math.PI / 180)) *
-      Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c; // Distance in km
-}
-
 async function sendSync(ws: WebSocket) {
   const endTimer = metricSyncDuration.startTimer();
   const clientInfo = clientsLocal.get(ws);
@@ -696,39 +826,15 @@ async function sendSync(ws: WebSocket) {
   }
 
   // Filter active users: omit blocks, ghost mode and radar ranges
-  const activeUsers = allUsers.filter((u) => {
-    if (!u.lat || !u.lng) return false;
-    if (u.user_id === clientInfo.user_id) return false;
-    if (u.isGhostMode) return false; // BUG-09: Filter out ghost mode users
+  const activeUsers = filterUsersForViewer(allUsers, clientInfo).map(
+    toPublicUser,
+  );
 
-    const iBlockedU = (clientInfo.blockedUsers || []).includes(u.user_id);
-    const uBlockedMe = (u.blockedUsers || []).includes(clientInfo.user_id);
-    if (iBlockedU || uBlockedMe) return false;
-
-    const distance = getDistanceKm(
-      clientInfo.lat,
-      clientInfo.lng,
-      u.lat,
-      u.lng,
-    );
-    const maxRange = Math.max(10, Math.min(50, clientInfo.radarRange || 15));
-    return distance <= maxRange;
-  });
-
-  // Filter hotspots: omit blocked hosts, letting client handle location/distance filters to prevent blinking
-  const activeHotspots = allHotspots.filter((h) => {
-    if (h.expires_at <= Date.now()) return false;
-
-    const iBlockedHost = (clientInfo.blockedUsers || []).includes(h.host_id);
-    const hostInfo = Array.from(clientsLocal.values()).find(
-      (u) => u.user_id === h.host_id,
-    );
-    const hostBlockedMe = (hostInfo?.blockedUsers || []).includes(
-      clientInfo.user_id,
-    );
-    if (iBlockedHost || hostBlockedMe) return false;
-    return true;
-  });
+  // Filter hotspots by host blocks, expiry and the viewer's radar range, then
+  // project them so non-members never receive the private chat log or roster.
+  const activeHotspots = filterHotspotsForViewer(allHotspots, clientInfo).map(
+    (hotspot) => toPublicHotspot(hotspot, clientInfo.user_id),
+  );
 
   ws.send(
     JSON.stringify({
@@ -768,22 +874,23 @@ function broadcastLocationUpdate(data: ClientInfo, senderWs?: WebSocket) {
           return;
         }
 
-        const distance = getDistanceKm(
-          recipientInfo.lat,
-          recipientInfo.lng,
-          data.lat,
-          data.lng,
-        );
-        const maxRange = Math.max(
-          10,
-          Math.min(50, recipientInfo.radarRange || 15),
-        );
-        if (distance > maxRange) return;
+        const maxRange = clampRange(recipientInfo.radarRange);
+        if (
+          !withinKm(
+            recipientInfo.lat,
+            recipientInfo.lng,
+            data.lat,
+            data.lng,
+            maxRange,
+          )
+        ) {
+          return;
+        }
       }
       client.send(
         JSON.stringify({
           type: "location_update",
-          data,
+          data: toPublicUser(data),
         }),
       );
     }
@@ -849,17 +956,90 @@ wss.on("connection", async (ws: any) => {
       const data = validation.data;
       metricMessagesReceived.inc({ type: data.type });
 
+      // ── Session token gate ────────────────────────────────────────────────
+      if (data.type === "auth") {
+        const result = verifyWsTicket(data.token);
+        if (!result.ok) {
+          logEvent("auth_rejected", { reason: result.reason, socket_id: ws.socketId });
+          ws.send(
+            JSON.stringify({
+              type: "auth_error",
+              message:
+                result.reason === "expired"
+                  ? "Session token expired. Reconnecting."
+                  : "Invalid session token.",
+            }),
+          );
+          ws.close(1008, "Unauthorized");
+          return;
+        }
+
+        if (usedTickets.has(result.payload.jti)) {
+          logEvent("auth_replay_rejected", { socket_id: ws.socketId });
+          ws.send(
+            JSON.stringify({ type: "auth_error", message: "Session token already used." }),
+          );
+          ws.close(1008, "Unauthorized");
+          return;
+        }
+
+        // A socket is bound to exactly one identity for its lifetime.
+        const existingAuth = (ws as any).authUser;
+        if (existingAuth && existingAuth.sub !== result.payload.sub) {
+          ws.send(
+            JSON.stringify({ type: "auth_error", message: "This connection is already authenticated." }),
+          );
+          ws.close(1008, "Unauthorized");
+          return;
+        }
+
+        usedTickets.set(result.payload.jti, result.payload.exp);
+        if (usedTickets.size > 5000) {
+          const now = Date.now();
+          usedTickets.forEach((exp, jti) => {
+            if (exp <= now) usedTickets.delete(jti);
+          });
+        }
+
+        (ws as any).authUser = result.payload;
+        logEvent("client_authenticated", {
+          user_id: result.payload.sub,
+          socket_id: ws.socketId,
+        });
+        ws.send(
+          JSON.stringify({ type: "auth_ok", user_id: result.payload.sub }),
+        );
+        return;
+      }
+
+      const authUser = (ws as any).authUser as
+        | { sub: string; name: string }
+        | undefined;
+      if (!authUser) {
+        logEvent("unauthenticated_action_rejected", { type: data.type });
+        ws.send(
+          JSON.stringify({ type: "error", message: "Authentication required" }),
+        );
+        return;
+      }
+
       // Identity verification: Ensure client registers location first and verify matching user_id/sender_id
       const boundClient = clientsLocal.get(ws);
       if (boundClient) {
+        // Every message that names its own sender must agree with the identity
+        // this socket registered. Call signalling used to slip through because
+        // it names the sender as caller_id / responder_id instead.
         const incomingUserId =
           data.type === "respond_chat_request"
             ? null
-            : (data as any).user_id || (data as any).sender_id;
+            : (data as any).user_id ||
+              (data as any).sender_id ||
+              (data as any).caller_id ||
+              (data as any).responder_id;
 
-        if (incomingUserId && incomingUserId !== boundClient.user_id) {
+        if (incomingUserId && incomingUserId !== authUser.sub) {
           logEvent("identity_mismatch_rejected", {
-            bound_id: boundClient.user_id,
+            bound_id: authUser.sub,
             incoming_id: incomingUserId,
             type: data.type,
           });
@@ -871,11 +1051,7 @@ wss.on("connection", async (ws: any) => {
           );
           return;
         }
-      } else if (
-        data.type !== "location_update" &&
-        data.type !== "request_chats" &&
-        data.type !== "request_sync"
-      ) {
+      } else if (data.type !== "location_update") {
         logEvent("unregistered_client_action_rejected", { type: data.type });
         ws.send(
           JSON.stringify({
@@ -887,18 +1063,6 @@ wss.on("connection", async (ws: any) => {
       }
 
       if (data.type === "request_sync") {
-        const userId = (data as any).user_id;
-        if (userId && !clientsLocal.has(ws)) {
-          clientsLocal.set(ws, {
-            user_id: userId,
-            username: "",
-            avatar_url: "",
-            vibeEmoji: "☕",
-            lat: 0,
-            lng: 0,
-            last_seen: Date.now(),
-          });
-        }
         await sendSync(ws);
         return;
       }
@@ -959,6 +1123,12 @@ wss.on("connection", async (ws: any) => {
         };
 
         clientsLocal.set(ws, info);
+
+        // Keep the server's own copy of the block list so decisions do not
+        // depend on the payload of a later message.
+        if (Array.isArray(info.blockedUsers)) {
+          blocksLocal.set(info.user_id, new Set(info.blockedUsers));
+        }
 
         // Kick on Block relationship sync (BUG-08 optimization: run only when blocks list changes)
         const infoBlocks = info.blockedUsers || [];
@@ -1184,10 +1354,7 @@ wss.on("connection", async (ws: any) => {
           );
         } else {
           hotspotsLocal.set(roomId, newHotspot);
-          broadcastLocal({
-            type: "hotspots_list",
-            hotspots: Array.from(hotspotsLocal.values()),
-          });
+          broadcastHotspotList(Array.from(hotspotsLocal.values()));
           ws.send(
             JSON.stringify({
               type: "hotspot_created",
@@ -1205,9 +1372,13 @@ wss.on("connection", async (ws: any) => {
           if (!rawHotspot) return;
           const hotspot: Hotspot = JSON.parse(rawHotspot);
 
+          if (hotspot.expires_at <= Date.now()) return;
+          if (await blockedBetween(user_id, hotspot.host_id)) return;
+
           let request = hotspot.requests.find((r) => r.user_id === user_id);
           if (request) {
-            request.status = "pending";
+            // Re-requesting must never downgrade an existing membership.
+            if (request.status !== "accepted") request.status = "pending";
           } else {
             request = {
               user_id,
@@ -1250,9 +1421,13 @@ wss.on("connection", async (ws: any) => {
           const hotspot = hotspotsLocal.get(roomId);
           if (!hotspot) return;
 
+          if (hotspot.expires_at <= Date.now()) return;
+          if (await blockedBetween(user_id, hotspot.host_id)) return;
+
           let request = hotspot.requests.find((r) => r.user_id === user_id);
           if (request) {
-            request.status = "pending";
+            // Re-requesting must never downgrade an existing membership.
+            if (request.status !== "accepted") request.status = "pending";
           } else {
             request = {
               user_id,
@@ -1263,10 +1438,7 @@ wss.on("connection", async (ws: any) => {
             hotspot.requests.push(request);
           }
 
-          broadcastLocal({
-            type: "hotspots_list",
-            hotspots: Array.from(hotspotsLocal.values()),
-          });
+          broadcastHotspotList(Array.from(hotspotsLocal.values()));
 
           const hostSocket = findLocalSocketByUserId(hotspot.host_id);
           if (hostSocket) {
@@ -1365,10 +1537,7 @@ wss.on("connection", async (ws: any) => {
           const request = hotspot.requests.find((r) => r.user_id === guestId);
           if (request) {
             request.status = status;
-            broadcastLocal({
-              type: "hotspots_list",
-              hotspots: Array.from(hotspotsLocal.values()),
-            });
+            broadcastHotspotList(Array.from(hotspotsLocal.values()));
 
             const guestSocket = findLocalSocketByUserId(guestId);
             if (guestSocket) {
@@ -1399,6 +1568,7 @@ wss.on("connection", async (ws: any) => {
           const rawHotspot = await redisPub.hGet("norby:hotspots", roomId);
           if (!rawHotspot) return;
           const hotspot: Hotspot = JSON.parse(rawHotspot);
+          if (hotspot.expires_at <= Date.now()) return;
 
           const member = hotspot.requests.find(
             (r) => r.user_id === sender_id && r.status === "accepted",
@@ -1440,6 +1610,7 @@ wss.on("connection", async (ws: any) => {
         } else {
           const hotspot = hotspotsLocal.get(roomId);
           if (!hotspot) return;
+          if (hotspot.expires_at <= Date.now()) return;
 
           const member = hotspot.requests.find(
             (r) => r.user_id === sender_id && r.status === "accepted",
@@ -1522,18 +1693,12 @@ wss.on("connection", async (ws: any) => {
 
           if (hotspot.host_id === user_id) {
             hotspotsLocal.delete(roomId);
-            broadcastLocal({
-              type: "hotspots_list",
-              hotspots: Array.from(hotspotsLocal.values()),
-            });
+            broadcastHotspotList(Array.from(hotspotsLocal.values()));
           } else {
             hotspot.requests = hotspot.requests.filter(
               (r) => r.user_id !== user_id,
             );
-            broadcastLocal({
-              type: "hotspots_list",
-              hotspots: Array.from(hotspotsLocal.values()),
-            });
+            broadcastHotspotList(Array.from(hotspotsLocal.values()));
 
             const localUids = hotspot.requests
               .filter((r) => r.status === "accepted")
@@ -1549,9 +1714,9 @@ wss.on("connection", async (ws: any) => {
       } else if (data.type === "send_wave") {
         const { target_user_id, sender_id, sender_username } = data;
 
-        // BUG-20: Validate target user existence
+        // Validate target user existence and block state before delivering.
         const exists = await userExists(target_user_id);
-        if (!exists) {
+        if (!exists || (await blockedBetween(sender_id, target_user_id))) {
           logEvent("wave_rejected_target_missing", {
             target_user_id,
             sender_id,
@@ -1609,9 +1774,12 @@ wss.on("connection", async (ws: any) => {
         const senderInfo = clientsLocal.get(ws);
         if (!senderInfo) return;
 
-        // BUG-20: Validate target user existence
+        // Validate target user existence and block state before delivering.
         const exists = await userExists(target_user_id);
-        if (!exists) {
+        if (
+          !exists ||
+          (await blockedBetween(senderInfo.user_id, target_user_id))
+        ) {
           logEvent("chat_request_rejected_target_missing", {
             target_user_id,
             sender_id: senderInfo.user_id,
@@ -1813,9 +1981,12 @@ wss.on("connection", async (ws: any) => {
         const senderInfo = clientsLocal.get(ws);
         if (!senderInfo) return;
 
-        // BUG-20: Validate target user existence
+        // Validate target user existence and block state before relaying.
         const exists = await userExists(recipient_id);
-        if (!exists) {
+        if (
+          !exists ||
+          (await blockedBetween(senderInfo.user_id, recipient_id))
+        ) {
           logEvent("direct_message_rejected_target_missing", {
             recipient_id,
             sender_id: senderInfo.user_id,
@@ -1829,9 +2000,22 @@ wss.on("connection", async (ws: any) => {
           return;
         }
 
-        // Note: Friendship state is now managed client-side via decentralized Puter KV.
-        // The server acts as a dumb relay for direct messages, leaving permission
-        // enforcement to the clients.
+        // Direct messages require an accepted chat request. This used to be
+        // left to the clients, so any socket could DM any user id it knew.
+        if (!(await connectionAccepted(senderInfo.user_id, recipient_id))) {
+          logEvent("direct_message_rejected_not_connected", {
+            sender_id: senderInfo.user_id,
+            recipient_id,
+          });
+          ws.send(
+            JSON.stringify({
+              type: "error",
+              message:
+                "You need an accepted chat request before messaging this person.",
+            }),
+          );
+          return;
+        }
 
         const msgId = `dm_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
         const directMsg: DirectMessage = {
@@ -1893,6 +2077,8 @@ wss.on("connection", async (ws: any) => {
         const { recipient_id, is_typing } = data;
         const senderInfo = clientsLocal.get(ws);
         if (!senderInfo) return;
+        if (await blockedBetween(senderInfo.user_id, recipient_id)) return;
+        if (!(await connectionAccepted(senderInfo.user_id, recipient_id))) return;
 
         if (useRedis && redisPub) {
           await redisPub.publish(
@@ -1918,20 +2104,40 @@ wss.on("connection", async (ws: any) => {
             );
           }
         }
-      } else if (data.type === "request_chats") {
-        const userId = data.user_id || clientsLocal.get(ws)?.user_id;
-        if (userId) {
-          if (!clientsLocal.has(ws)) {
-            clientsLocal.set(ws, {
-              user_id: userId,
-              username: "",
-              avatar_url: "",
-              vibeEmoji: "☕",
-              lat: 0,
-              lng: 0,
-              last_seen: Date.now(),
-            });
+      } else if (data.type === "report_user") {
+        const report: UserReport = {
+          id: `rep_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
+          reporter_id: authUser.sub,
+          target_id: data.target_user_id,
+          reason: data.reason,
+          note: sanitizeInput(data.note || ""),
+          created_at: Date.now(),
+        };
+
+        reportsLocal.push(report);
+        if (reportsLocal.length > 2000) reportsLocal.shift();
+
+        logEvent("report_received", {
+          report_id: report.id,
+          reporter_id: report.reporter_id,
+          target_id: report.target_id,
+          reason: report.reason,
+        });
+
+        if (useRedis && redisPub) {
+          try {
+            await redisPub.rPush("norby:reports", JSON.stringify(report));
+          } catch (e: any) {
+            logEvent("report_persist_failed", { error: e.message });
           }
+        }
+
+        ws.send(
+          JSON.stringify({ type: "report_received", reportId: report.id }),
+        );
+      } else if (data.type === "request_chats") {
+        const userId = clientsLocal.get(ws)?.user_id;
+        if (userId) {
           await sendChatsSync(ws, userId);
         }
       } else if (
@@ -1945,9 +2151,12 @@ wss.on("connection", async (ws: any) => {
         const { target_user_id } = data;
         const senderInfo = clientsLocal.get(ws);
 
-        // BUG-20: Validate target user existence
+        // Validate target user existence and block state before signaling.
         const exists = await userExists(target_user_id);
-        if (!exists) {
+        if (
+          !exists ||
+          (senderInfo && (await blockedBetween(senderInfo.user_id, target_user_id)))
+        ) {
           logEvent("rtc_signal_rejected_target_missing", {
             type: data.type,
             target_user_id,
@@ -2134,7 +2343,9 @@ async function initRedis() {
     await redisSub.subscribe("norby:hotspots_updates", (message) => {
       try {
         const payload = JSON.parse(message);
-        broadcastLocal(payload);
+        if (payload.type === "hotspots_list" && Array.isArray(payload.hotspots)) {
+          broadcastHotspotList(payload.hotspots);
+        }
       } catch (err: any) {
         logEvent("redis_subscriber_error", {
           channel: "norby:hotspots_updates",

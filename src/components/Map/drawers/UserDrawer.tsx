@@ -4,11 +4,14 @@ import { useMapContext, useSocialContext, useDMContext } from "../MapProvider";
 import { getAvatarUrl, useAuth } from "@/hooks/useAuth";
 import { getDistanceKm } from "@/hooks/useGeolocation";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, MapPin, Navigation, Mic, MicOff, Volume2 } from "lucide-react";
+import { X, MapPin, Navigation, Mic, MicOff, Volume2, ShieldAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { ReportSheet } from "../overlays/ReportSheet";
 
 export function UserDrawer() {
   const router = useRouter();
+  const [showReport, setShowReport] = useState(false);
   const { isSignedIn } = useAuth();
   const {
     location,
@@ -379,7 +382,14 @@ export function UserDrawer() {
                         : "border-rose-200 hover:bg-rose-50 text-rose-600"
                         }`}
                     >
-                      {confirmBlock ? "Confirm Block?" : "Block / Report"}
+                      {confirmBlock ? "Confirm?" : "Block"}
+                    </button>
+
+                    <button
+                      onClick={() => setShowReport(true)}
+                      className="flex-1 py-3.5 rounded-2xl border border-zinc-200 text-xs font-bold text-zinc-600 transition-all flex items-center justify-center gap-1.5 hover:bg-zinc-50 active:scale-[0.98]"
+                    >
+                      <ShieldAlert size={13} /> Report
                     </button>
 
                     <button
@@ -410,13 +420,20 @@ export function UserDrawer() {
                         : "border-rose-200 hover:bg-rose-50 text-rose-600"
                         }`}
                     >
-                      {confirmBlock ? "Confirm Block?" : "Block / Report"}
+                      {confirmBlock ? "Confirm?" : "Block"}
                     </button>
                   </div>
                 )}
               </div>
             </div>
           </motion.div>
+
+          <ReportSheet
+            open={showReport}
+            targetId={selectedUser?.user_id}
+            targetName={selectedUser?.username}
+            onClose={() => setShowReport(false)}
+          />
         </>
       )}
     </AnimatePresence>

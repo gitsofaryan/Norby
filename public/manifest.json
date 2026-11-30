@@ -2,23 +2,32 @@
   "name": "Norby",
   "short_name": "Norby",
   "id": "/",
-  "description": "Alone and want to grab tea? ☕️ Drop a hotspot to connect with neighbours and meet up in real-time.",
+  "description": "Find someone nearby for coffee, a film, a study session, a game, or a walk. Drop a hotspot and meet up in real time.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "orientation": "portrait-primary",
-  "categories": ["social", "lifestyle", "communication"],
+  "categories": ["social", "lifestyle"],
   "icons": [
     {
       "src": "/icon-192x192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "/icon-512x512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

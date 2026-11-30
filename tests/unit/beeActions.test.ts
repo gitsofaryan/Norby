@@ -4,14 +4,14 @@ import { parseBeeAction } from "../../src/lib/beeActions";
 const ownHotspot = {
   id: "room_own",
   host_id: "me",
-  title: "Coffee with builders",
+  title: "Coffee nearby",
   requests: [{ user_id: "guest-1", username: "Aria", status: "pending" }],
 };
 
 const otherHotspot = {
   id: "room_other",
   host_id: "someone-else",
-  title: "Networking",
+  title: "Movie night",
   requests: [{ user_id: "guest-2", username: "Liam", status: "pending" }],
 };
 
@@ -22,15 +22,15 @@ describe("Bee hotspot actions", () => {
     ).toEqual({
       type: "create_hotspot",
       title: "Builders coffee",
-      category: "coffee-chat",
+      category: "coffee",
     });
   });
 
-  it("accepts a common typo in the hotspot command", () => {
+  it("falls back to the generic category for an uncategorized request", () => {
     expect(parseBeeAction("creat5e an hostpost", "me", [])).toEqual({
       type: "create_hotspot",
       title: "Community meetup",
-      category: "community",
+      category: "other",
     });
   });
 

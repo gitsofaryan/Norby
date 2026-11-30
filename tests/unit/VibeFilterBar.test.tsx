@@ -19,22 +19,23 @@ describe("VibeFilterBar mobile compatibility", () => {
     });
   });
 
-  it("keeps Devcon filters horizontally scrollable and clear of iPhone safe areas", () => {
+  it("keeps activity filters horizontally scrollable and clear of iPhone safe areas", () => {
     const { container } = render(<VibeFilterBar />);
     const bar = container.querySelector("#vibe-filter-bar");
     const scroller = bar?.firstElementChild;
 
     expect(bar).toHaveClass("left-3", "right-3", "top-[max(0.75rem,env(safe-area-inset-top))]");
     expect(scroller).toHaveClass("overflow-x-auto");
-    expect(screen.getByRole("button", { name: /coffee chats/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /coffee/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /movies/i })).toBeVisible();
   });
 
   it("works with Android haptics when available and still selects a filter", () => {
     render(<VibeFilterBar />);
 
-    fireEvent.click(screen.getByRole("button", { name: /side events/i }));
+    fireEvent.click(screen.getByRole("button", { name: /movies/i }));
 
     expect(vibrate).toHaveBeenCalledWith(8);
-    expect(setSelectedFilter).toHaveBeenCalledWith("side-events");
+    expect(setSelectedFilter).toHaveBeenCalledWith("movie");
   });
 });

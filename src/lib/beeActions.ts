@@ -90,7 +90,7 @@ export function parseBeeAction(
     return {
       type: "create_hotspot",
       title: titleFromCommand(text, category),
-      category: category?.key || "community",
+      category: category?.key || "other",
     };
   }
 

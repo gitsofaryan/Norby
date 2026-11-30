@@ -293,20 +293,47 @@ export function useSocket({
       ws = new WebSocket(wsUrl);
       socketRef.current = ws;
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
         if (!mounted) return;
-        setSocketReady(true);
         setConnectionState("connected");
         setConnectionFailed(false);
         retryCount = 0;
 
         const activeWs = ws;
-        if (activeWs) {
-          sendLocationUpdate();
-          activeWs.send(
-            JSON.stringify({ type: "request_chats", user_id: userId }),
-          );
+        if (!activeWs) return;
 
+        // The socket authenticates before sending anything else. The server
+        // derives the acting user from this ticket and rejects frames that
+        // name a different person.
+        try {
+          const ticketResponse = await fetch("/api/ws-ticket", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userId: latestValuesRef.current.userId,
+              username: latestValuesRef.current.handle,
+            }),
+          });
+          if (!ticketResponse.ok) {
+            throw new Error(`Ticket request failed: ${ticketResponse.status}`);
+          }
+          const { ticket } = await ticketResponse.json();
+          if (!mounted || activeWs.readyState !== WebSocket.OPEN) return;
+          activeWs.send(JSON.stringify({ type: "auth", token: ticket }));
+        } catch (error) {
+          console.error("[norby] Could not obtain a session ticket:", error);
+          setConnectionFailed(true);
+          activeWs.close();
+          return;
+        }
+
+        setSocketReady(true);
+        sendLocationUpdate();
+        activeWs.send(
+          JSON.stringify({ type: "request_chats", user_id: userId }),
+        );
+
+        if (activeWs) {
           // Flush general queued messages (BUG-04)
           if (outgoingQueueRef.current.length > 0) {
             console.log(
@@ -352,6 +379,14 @@ export function useSocket({
           const msg = JSON.parse(ev.data);
 
           switch (msg.type) {
+            case "auth_ok":
+              setConnectionFailed(false);
+              break;
+            case "auth_error":
+              console.warn("[norby] Socket auth failed:", msg.message);
+              setConnectionFailed(true);
+              ws?.close();
+              break;
             case "sync":
               callbacksRef.current.onSync(msg);
               break;
@@ -544,7 +579,7 @@ export function useSocket({
       avatar_url: avatarUrl,
       vibeEmoji: vibeEmoji,
       title: title.trim(),
-      category: category || "community",
+      category: category || "other",
       lat: location.lat,
       lng: location.lng,
       host_bio: profile?.bio || "",
@@ -731,6 +766,15 @@ export function useSocket({
     });
   };
 
+  const sendReport = (targetUserId: string, reason: string, note?: string) => {
+    return send({
+      type: "report_user",
+      target_user_id: targetUserId,
+      reason,
+      note: note || "",
+    });
+  };
+
   return {
     socketReady,
     connectionState,
@@ -754,5 +798,6 @@ export function useSocket({
     sendCallRequest,
     respondCallRequest,
     sendCallEnd,
+    sendReport,
   };
 }

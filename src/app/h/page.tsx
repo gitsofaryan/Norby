@@ -23,11 +23,13 @@ export async function generateMetadata(
       description: description,
       siteName: "Norby",
       type: "website",
+      images: ["/pitch-mockup.jpg"],
     },
     twitter: {
       card: "summary_large_image",
       title: fullTitle,
       description: description,
+      images: ["/pitch-mockup.jpg"],
     },
   };
 }
@@ -80,11 +82,11 @@ export default async function HotspotSharePage(props: Props) {
           </div>
 
           <div className="w-full space-y-3">
-            <Link 
-              href="/"
+            <Link
+              href={`/?h=${encodeURIComponent(shortId)}`}
               className="w-full flex items-center justify-center gap-2 bg-white text-zinc-950 py-4 rounded-2xl font-black text-sm transition-transform active:scale-95"
             >
-              Open in Norby
+              Open this hotspot in Norby
             </Link>
           </div>
           

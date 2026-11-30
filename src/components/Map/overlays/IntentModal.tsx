@@ -125,12 +125,12 @@ export function IntentModal({ osmPlaces = [] }: { osmPlaces?: OSMPlace[] }) {
                     Post what you are doing. Adjust the slider below to control how far away (10km - 50km) others can be to see your hotspot on their map.
                   </p>
 
-                  {/* Devcon-friendly hotspot categories */}
+                  {/* Activity categories shared with the map filters */}
                   <div className="mb-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-2.5">
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Hotspot type</p>
                       <span className="max-w-[150px] truncate rounded-full bg-white px-2 py-1 text-[9px] font-bold text-zinc-400">
-                        {HOTSPOT_CATEGORIES.find((category) => category.key === intentCategory)?.label || "Community"}
+                        {HOTSPOT_CATEGORIES.find((category) => category.key === intentCategory)?.label || "Something else"}
                       </span>
                     </div>
                     <div className="grid max-h-[112px] grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 scrollbar-none [&::-webkit-scrollbar]:hidden">

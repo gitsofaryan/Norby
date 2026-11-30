@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { buildBeePrompt } from "../../src/lib/beePrompt";
 
 describe("Bee prompt", () => {
-  it("includes Devcon guidance and public meetup directions", () => {
+  it("describes a neighbourhood app and public meetup directions", () => {
     const prompt = buildBeePrompt({
-      userText: "Find me a technical meetup and route",
+      userText: "Find me a coffee meetup and route",
       location: { lat: 19.076, lng: 72.8777 },
       hotspots: [
         {
-          title: "ZK builders",
-          category: "technical-discussion",
+          title: "Coffee and chess",
+          category: "coffee",
           lat: 19.08,
           lng: 72.88,
         },
@@ -17,9 +17,8 @@ describe("Bee prompt", () => {
       users: [],
     });
 
-    expect(prompt).toContain("Devcon 8");
-    expect(prompt).toContain("Jio World Centre");
-    expect(prompt).toContain("ZK builders");
+    expect(prompt).toContain("neighbourhood app");
+    expect(prompt).toContain("Coffee and chess");
     expect(prompt).toContain("openstreetmap.org/directions");
   });
 

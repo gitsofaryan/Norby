@@ -17,8 +17,9 @@
 /.next/
 /out/
 
-# app route artifacts
-/src/app/**/dist/
+# stale compiled artifacts (never commit generated JS next to the sources)
+/src/**/dist/
+/tests/**/dist/
 
 # production
 /build

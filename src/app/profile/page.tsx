@@ -7,24 +7,27 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 
 const INTEREST_GROUPS = {
-  "Blockchain & Web3": ["Ethereum", "DeFi", "ZK", "Solidity", "Smart Contracts", "Layer 2", "Account Abstraction", "Wallets", "Infrastructure", "Security", "Privacy", "DAOs", "NFTs", "Web3 Gaming"],
-  "AI & Engineering": ["AI Agents", "Machine Learning", "Full Stack", "Frontend", "Backend", "DevOps", "Open Source", "Developer Tools", "Robotics", "System Design"],
-  "Building & Startups": ["Hackathons", "Side Projects", "Startups", "Product Design", "UI/UX", "Research", "Open Source Contributions", "Community Building"],
-  "Social & Community": ["Founders", "Mentoring", "Hiring", "Coffee Chats", "Coworking", "Networking", "Food", "Exploring Mumbai"],
+  "Food & Drink": ["Coffee", "Street Food", "Cooking", "Brunch", "Baking", "New Places", "Chai"],
+  "Arts & Media": ["Movies", "Music", "Books", "Photography", "Art", "Anime", "Podcasts"],
+  "Sport & Outdoors": ["Running", "Gym", "Cycling", "Football", "Cricket", "Yoga", "Hiking", "Walks"],
+  "Games & Tech": ["Board Games", "Video Games", "Chess", "Tech", "Coding", "AI", "Startups"],
+  "Life & Community": ["Travel", "Pets", "Volunteering", "Languages", "Learning", "Dancing", "Live Music"],
 } as const;
 
 const INTEREST_TAGS: string[] = Object.values(INTEREST_GROUPS).flat();
 
 const OPEN_TO_OPTIONS = [
-  "Hackathon Teammates",
-  "Project Collaborators",
-  "Cofounders",
-  "Mentors",
-  "Technical Discussions",
-  "Open Source Contributions",
-  "Coffee Chats",
-  "Coworking",
-  "Networking",
+  "New friends",
+  "Coffee chats",
+  "Food buddies",
+  "Movie buddies",
+  "Study partner",
+  "Workout partner",
+  "Gaming",
+  "Live music",
+  "Exploring the city",
+  "Dating",
+  "Something casual",
 ];
 
 const EMOJI_OPTIONS = [
@@ -335,7 +338,7 @@ export default function ProfilePage() {
           transition={{ delay: 0.2 }}
           className="text-sm text-zinc-400 mb-10 max-w-[240px] leading-relaxed"
         >
-          Discover people nearby for cafés, dating, gaming, movies, and spontaneous moments.
+          Find someone nearby for coffee, a film, a study session, a game, or just a walk.
         </motion.p>
 
         <motion.button
@@ -838,7 +841,7 @@ export default function ProfilePage() {
             <AtSign size={15} />
           </a>
         </div>
-        <p className="mt-4 text-[10px] font-medium text-zinc-400">Made for Devcon by Arien</p>
+        <p className="mt-4 text-[10px] font-medium text-zinc-400">Made for neighbours, by Arien</p>
       </footer>
 
       {/* ═══════════════ AVATAR PICKER MODAL ═══════════════ */}

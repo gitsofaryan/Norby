@@ -13,7 +13,9 @@ const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const FETCH_TIMEOUT_MS = 8_000;
 
 function parseNumber(value: string | null) {
-  if (value === null) return null;
+  // `Number("")` is 0, which would silently move a malformed request to the
+  // Gulf of Guinea instead of rejecting it.
+  if (value === null || value.trim() === "") return null;
   const num = Number(value);
   return Number.isFinite(num) ? num : null;
 }

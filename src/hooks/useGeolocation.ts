@@ -9,6 +9,7 @@ export type GeolocationStatus =
   | "waiting"
   | "requesting"
   | "granted"
+  | "manual"
   | "denied"
   | "unavailable"
   | "insecure"
@@ -65,6 +66,7 @@ function getInitialEnabledState() {
 
 export function useGeolocation(maskLocation = true) {
   const [location, setLocationState] = useState<Coordinates | null>(null);
+  const [manualLocation, setManualLocationState] = useState<Coordinates | null>(null);
   const [status, setStatus] = useState<GeolocationStatus>("waiting");
   const [locationEnabled, setLocationEnabled] = useState(getInitialEnabledState);
   const [accuracy, setAccuracy] = useState<number | null>(null);
@@ -121,6 +123,7 @@ export function useGeolocation(maskLocation = true) {
     const actualCoordinates = { lat, lng };
     locationRef.current = actualCoordinates;
     accuracyRef.current = acc;
+    setManualLocationState(null);
     setLocationState(actualCoordinates);
     setAccuracy(acc);
     setAccuracySource(acc <= 200 ? "gps-high" : "gps-low");
@@ -279,6 +282,7 @@ export function useGeolocation(maskLocation = true) {
 
   const disableLocation = useCallback(() => {
     setLocationState(null);
+    setManualLocationState(null);
     locationRef.current = null;
     accuracyRef.current = null;
     latestPositionTimestampRef.current = null;
@@ -326,22 +330,45 @@ export function useGeolocation(maskLocation = true) {
     });
   }, [acceptPosition, handlePositionError]);
 
+  const effectiveLocation = manualLocation ?? location;
+
+  /** City fallback: a coarse, user-chosen location when GPS is unavailable. */
+  const setManualLocation = useCallback(
+    (lat: number, lng: number, _label?: string) => {
+      const coords = { lat, lng };
+      locationRef.current = coords;
+      accuracyRef.current = null;
+      setManualLocationState(coords);
+      setAccuracy(null);
+      setAccuracySource("offline");
+      setStatus("manual");
+      setLocationEnabled(false);
+      try {
+        localStorage.setItem(LOCATION_ENABLED_KEY, "false");
+      } catch {
+        // Storage can be unavailable in private browsing modes.
+      }
+    },
+    [],
+  );
+
   const sharedLocation = (() => {
-    if (!location || !maskLocation) return location;
-    const offset = getStableOffset(location.lat, location.lng);
+    if (!effectiveLocation || !maskLocation) return effectiveLocation;
+    const offset = getStableOffset(effectiveLocation.lat, effectiveLocation.lng);
     return {
-      lat: Math.max(-90, Math.min(90, location.lat + offset.latOffset)),
-      lng: Math.max(-180, Math.min(180, location.lng + offset.lngOffset)),
+      lat: Math.max(-90, Math.min(90, effectiveLocation.lat + offset.latOffset)),
+      lng: Math.max(-180, Math.min(180, effectiveLocation.lng + offset.lngOffset)),
     };
   })();
 
   return {
-    location,
+    location: effectiveLocation,
     sharedLocation,
     status,
     locationEnabled,
     requestLocation,
     disableLocation,
+    setManualLocation,
     accuracy,
     accuracySource,
     isStasis,

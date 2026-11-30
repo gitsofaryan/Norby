@@ -31,6 +31,7 @@ interface MapContextType {
   locationEnabled: boolean;
   requestLocation: () => void;
   disableLocation: () => void;
+  setManualLocation: (lat: number, lng: number, label?: string) => void;
   refreshRadar: () => void;
 
   // Socket state
@@ -86,6 +87,7 @@ interface MapContextType {
   // Action methods
   handleWave: () => void;
   handleBlock: (userId: string) => Promise<void>;
+  reportUser: (targetId: string, reason: string, note?: string) => void;
   postIntent: (osmPlace?: any) => void;
   requestJoin: (roomId?: any) => void;
   respondRequest: (guestId: string, status: "accepted" | "declined") => void;
@@ -239,7 +241,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
 
   const [showIntentModal, setShowIntentModal] = useState(false);
   const [intentText, setIntentText] = useState("");
-  const [intentCategory, setIntentCategory] = useState("coffee-chat");
+  const [intentCategory, setIntentCategory] = useState("coffee");
   const [customHotspotRange, setCustomHotspotRange] = useState(15);
 
   useEffect(() => {
@@ -296,6 +298,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     locationEnabled,
     requestLocation,
     disableLocation,
+    setManualLocation,
     refreshLocation,
   } = useGeolocation(maskLocation);
 
@@ -434,6 +437,41 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     }
     prevIntentsRef.current = intents;
   }, [intents, myUserId, addToast, setNotifications]);
+
+  // Deep link from a shared hotspot (/h?id=... -> /?h=room_...).
+  const [pendingHotspotId, setPendingHotspotId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("h") || params.get("hotspot");
+    if (!raw) return;
+    setPendingHotspotId(raw.startsWith("room_") ? raw : `room_${raw}`);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingHotspotId) return;
+    const match = intents.find((hotspot) => hotspot.id === pendingHotspotId);
+    if (!match) return;
+    setSelectedHotspot(match);
+    setPendingHotspotId(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("h");
+      url.searchParams.delete("hotspot");
+      window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+    }
+  }, [intents, pendingHotspotId]);
+
+  useEffect(() => {
+    if (!pendingHotspotId || intents.length === 0) return;
+    if (intents.some((hotspot) => hotspot.id === pendingHotspotId)) return;
+    const timer = setTimeout(() => {
+      addToast("That hotspot has ended or is not nearby anymore.", "default");
+      setPendingHotspotId(null);
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [intents, pendingHotspotId, addToast]);
 
   // Socket
   const socket = useSocket({
@@ -717,6 +755,19 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     setSelectedUser(null);
   }, [blockUser]);
 
+  const reportUser = useCallback(
+    (targetId: string, reason: string, note?: string) => {
+      const sent = socket.sendReport(targetId, reason, note);
+      addToast(
+        sent
+          ? "Report sent. Thanks for keeping Norby safe."
+          : "You're offline — the report will send when you reconnect.",
+        "default",
+      );
+    },
+    [socket, addToast],
+  );
+
   const postIntent = useCallback((osmPlace?: any) => {
     if (!intentText.trim()) return;
     playSound("success");
@@ -953,6 +1004,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     locationEnabled,
     requestLocation,
     disableLocation,
+    setManualLocation,
     refreshRadar,
 
     socketReady: socket.socketReady,
@@ -1000,6 +1052,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
 
     handleWave,
     handleBlock,
+    reportUser,
     postIntent,
     requestJoin,
     respondRequest,
@@ -1124,6 +1177,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     isLoadingRoute,
 
     refreshRadar,
+    setManualLocation,
     setZoom,
     setFollowUser,
     setIsInteracting,
@@ -1141,6 +1195,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     setShowNotifDropdown,
     handleWave,
     handleBlock,
+    reportUser,
     postIntent,
     requestJoin,
     respondRequest,

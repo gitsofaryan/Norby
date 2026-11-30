@@ -20,6 +20,7 @@ import { RouteHUD } from "./overlays/RouteHUD";
 import { CallOverlay } from "./CallOverlay";
 import { IncomingCallModal } from "./overlays/IncomingCallModal";
 import { ActiveCallHUD } from "./overlays/ActiveCallHUD";
+import { LocationGate } from "./overlays/LocationGate";
 
 // private MapController component to synchronize Leaflet instance states
 function MapController({
@@ -536,6 +537,9 @@ function LiveMapContent() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* First-run location gate (hidden once a fix or a city fallback exists) */}
+      <LocationGate />
 
       {/* Drawers & Modals */}
       <IntentModal osmPlaces={osmPlaces} />
