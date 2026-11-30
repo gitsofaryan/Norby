@@ -199,6 +199,21 @@ export function useSocket({
         lat: vals.location.lat,
         lng: vals.location.lng,
       };
+      // Values are clamped to the server's schema limits: a single oversized
+      // field makes the server reject the whole update, which leaves this user
+      // unregistered and invisible on everyone else's map.
+      const strings = (list: unknown, max: number) =>
+        Array.isArray(list)
+          ? list
+              .filter((v): v is string => typeof v === "string")
+              .map((v) => v.slice(0, 50))
+              .slice(0, max)
+          : [];
+      const range = (value: unknown) =>
+        typeof value === "number" && Number.isFinite(value)
+          ? Math.max(10, Math.min(50, value))
+          : 15;
+      const age = vals.profile?.age;
       ws.send(
         JSON.stringify({
           type: "location_update",
@@ -208,18 +223,20 @@ export function useSocket({
           avatar_url: vals.avatarUrl,
           lat: vals.location.lat,
           lng: vals.location.lng,
-          bio: vals.profile?.bio || "",
-          projectDescription: vals.profile?.projectDescription || "",
-          openTo: vals.profile?.openTo || [],
-          selectedTags: vals.profile?.selectedTags || [],
-          gender: vals.profile?.gender || "",
-          age: vals.profile?.age || "",
+          bio: String(vals.profile?.bio || "").slice(0, 200),
+          projectDescription: String(
+            vals.profile?.projectDescription || "",
+          ).slice(0, 200),
+          openTo: strings(vals.profile?.openTo, 9),
+          selectedTags: strings(vals.profile?.selectedTags, 6),
+          gender: String(vals.profile?.gender || ""),
+          age: typeof age === "number" || typeof age === "string" ? age : "",
           blockedUsers: [
             ...(vals.profile?.blockedUsers || []),
             ...vals.localBlocks,
-          ],
-          radarRange: vals.profile?.radarRange || 15,
-          hotspotRange: vals.profile?.hotspotRange || 15,
+          ].filter((v) => typeof v === "string"),
+          radarRange: range(vals.profile?.radarRange),
+          hotspotRange: range(vals.profile?.hotspotRange),
           is_broadcasting_audio: !!vals.isBroadcastingAudio,
           isGhostMode: !!vals.profile?.isGhostMode,
         }),
@@ -254,7 +271,10 @@ export function useSocket({
 
   // Connect and reconnect management
   useEffect(() => {
-    if (!location) return;
+    // Wait for both a location and a resolved identity; connecting with a
+    // placeholder id and then reconnecting under the real one leaves a ghost
+    // session behind and races the real registration.
+    if (!location || !userId) return;
 
     let mounted = true;
     let ws: WebSocket | null = null;
@@ -328,7 +348,12 @@ export function useSocket({
         }
 
         setSocketReady(true);
-        sendLocationUpdate();
+
+        // Every new socket is a new server-side session, so always register with
+        // the full profile. A throttled/lightweight first message left
+        // reconnected users stuck at 0,0 (invisible and seeing nobody).
+        profileDirtyRef.current = true;
+        sendLocationUpdate(true);
         activeWs.send(
           JSON.stringify({ type: "request_chats", user_id: userId }),
         );

@@ -436,7 +436,10 @@ const clientsLocal = new Map<WebSocket, ClientInfo>();
 const hotspotsLocal = new Map<string, Hotspot>();
 const lastBroadcastTime = new Map<string, number>(); // userId -> timestamp for throttle
 const lastSyncTime = new Map<WebSocket, number>(); // ws -> timestamp for sync throttle
-const rateLimits = new Map<WebSocket, { count: number; resetAt: number }>();
+const rateLimits = new Map<
+  WebSocket,
+  { count: number; signalCount: number; resetAt: number }
+>();
 
 // Chat state (local fallback)
 const chatRequestsLocal = new Map<string, ChatRequest>(); // key: "senderId:targetId"
@@ -712,6 +715,25 @@ async function publishHotspotUpdate() {
 }
 
 // ── Secure Sync & Broadcast Helpers ──────────────────────────────────────────
+function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+  // Cheap pre-filter. Must exceed the max radar range (50km ≈ 0.45° lat).
+  if (Math.abs(lat1 - lat2) > 0.5 || Math.abs(lon1 - lon2) > 0.5) {
+    return 999999;
+  }
+
+  const R = 6371; // Radius of the earth in km
+  const dLat = (lat2 - lat1) * (Math.PI / 180);
+  const dLon = (lon2 - lon1) * (Math.PI / 180);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * (Math.PI / 180)) *
+      Math.cos(lat2 * (Math.PI / 180)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c; // Distance in km
+}
+
 async function sendSync(ws: WebSocket) {
   const endTimer = metricSyncDuration.startTimer();
   const clientInfo = clientsLocal.get(ws);
@@ -910,32 +932,40 @@ wss.on("connection", async (ws: any) => {
   });
 
   ws.on("message", async (raw: any) => {
-    // ── Connection-level Rate Limiting (max 20 msgs/sec) ─────────────────────
+    // ── Connection-level Rate Limiting ───────────────────────────────────────
+    // WebRTC signaling (especially trickled ICE candidates) arrives in bursts
+    // that easily exceed 20/sec; dropping any of them breaks call setup, so
+    // signaling gets a much higher ceiling than regular app messages.
+    const rawText = raw.toString();
+    const isSignaling = /"type"\s*:\s*"(rtc_offer|rtc_answer|rtc_ice_candidate|call_request|call_response|call_end)"/.test(
+      rawText,
+    );
     const now = Date.now();
     let limit = rateLimits.get(ws);
     if (!limit || now > limit.resetAt) {
-      limit = { count: 1, resetAt: now + 1000 };
+      limit = { count: 0, signalCount: 0, resetAt: now + 1000 };
       rateLimits.set(ws, limit);
-    } else {
-      limit.count++;
-      if (limit.count > 20) {
-        const info = clientsLocal.get(ws);
-        logEvent("rate_limit_exceeded", {
-          user_id: info?.user_id,
-          username: info?.username,
-        });
-        ws.send(
-          JSON.stringify({
-            type: "error",
-            message: "Rate limit exceeded (max 20 messages/second)",
-          }),
-        );
-        return;
-      }
+    }
+    const used = isSignaling ? ++limit.signalCount : ++limit.count;
+    const max = isSignaling ? 200 : 20;
+    if (used > max) {
+      const info = clientsLocal.get(ws);
+      logEvent("rate_limit_exceeded", {
+        user_id: info?.user_id,
+        username: info?.username,
+        signaling: isSignaling,
+      });
+      ws.send(
+        JSON.stringify({
+          type: "error",
+          message: `Rate limit exceeded (max ${max} messages/second)`,
+        }),
+      );
+      return;
     }
 
     try {
-      const parsedData = JSON.parse(raw.toString());
+      const parsedData = JSON.parse(rawText);
 
       // ── Zod Message Validation ─────────────────────────────────────────────
       const validation = IncomingMessageSchema.safeParse(parsedData);
@@ -2152,6 +2182,14 @@ wss.on("connection", async (ws: any) => {
         const senderInfo = clientsLocal.get(ws);
 
         // Validate target user existence and block state before signaling.
+        //
+        // Stamp the verified sender identity so the receiver always knows which
+        // peer connection the message belongs to (call_end previously arrived
+        // without sender_id, leaving the old RTCPeerConnection open).
+        const relayed: Record<string, unknown> = { ...data };
+        if (senderInfo?.user_id) relayed.sender_id = senderInfo.user_id;
+
+        // BUG-20: Validate target user existence
         const exists = await userExists(target_user_id);
         if (
           !exists ||
@@ -2182,7 +2220,7 @@ wss.on("connection", async (ws: any) => {
             "norby:direct_notifications",
             JSON.stringify({
               target_user_id,
-              payload: data,
+              payload: relayed,
             }),
           );
         } else {
@@ -2191,7 +2229,7 @@ wss.on("connection", async (ws: any) => {
             console.log(
               `[socket_server] Found local socket for target user ID: ${target_user_id}, sending message.`,
             );
-            targetSocket.send(JSON.stringify(data));
+            targetSocket.send(JSON.stringify(relayed));
           } else {
             const activeUserIds = Array.from(clientsLocal.values()).map(
               (info) => info.user_id,

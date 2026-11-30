@@ -11,6 +11,25 @@ interface UseWebRTCProps {
   sendRtcIceCandidate: (targetUserId: string, candidate: any) => void;
 }
 
+// STUN alone only works when both peers can reach each other directly. Calls
+// between mobile/carrier/corporate networks need a TURN relay, configurable via
+// NEXT_PUBLIC_TURN_URL (comma-separated), NEXT_PUBLIC_TURN_USERNAME and
+// NEXT_PUBLIC_TURN_CREDENTIAL.
+function getIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
+    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+  ];
+  const turnUrls = process.env.NEXT_PUBLIC_TURN_URL;
+  if (turnUrls) {
+    servers.push({
+      urls: turnUrls.split(",").map((u) => u.trim()).filter(Boolean),
+      username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+      credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
+    });
+  }
+  return servers;
+}
+
 export interface SpeakRequest {
   user_id: string;
   username: string;
@@ -55,6 +74,11 @@ export function useWebRTC({
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const peerConnectionsRef = useRef<Record<string, RTCPeerConnection>>({});
+  // ICE candidates that arrive before their peer connection exists or before
+  // its remote description is set. Dropping them was a main cause of calls
+  // that "connect" but never carry audio.
+  const pendingCandidatesRef = useRef<Record<string, RTCIceCandidateInit[]>>({});
+  const disconnectTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   
   // Web Audio API refs for P2P SFU Mixing
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -64,6 +88,11 @@ export function useWebRTC({
   const sourceNodesRef = useRef<Record<string, MediaStreamAudioSourceNode>>({});
 
   const handlePeerDisconnect = useCallback((targetUserId: string) => {
+    if (disconnectTimersRef.current[targetUserId]) {
+      clearTimeout(disconnectTimersRef.current[targetUserId]);
+      delete disconnectTimersRef.current[targetUserId];
+    }
+    delete pendingCandidatesRef.current[targetUserId];
     const pc = peerConnectionsRef.current[targetUserId];
     if (pc) {
       pc.oniceconnectionstatechange = null;
@@ -91,13 +120,42 @@ export function useWebRTC({
     setActiveCallUserId((prev) => prev === targetUserId ? null : prev);
   }, []);
 
+  const flushPendingCandidates = async (targetUserId: string, pc: RTCPeerConnection) => {
+    const queued = pendingCandidatesRef.current[targetUserId];
+    if (!queued || !pc.remoteDescription) return;
+    delete pendingCandidatesRef.current[targetUserId];
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (err) {
+        console.error("[WebRTC] Error adding queued ICE candidate:", err);
+      }
+    }
+  };
+
+  const setRemoteAndFlush = async (
+    targetUserId: string,
+    pc: RTCPeerConnection,
+    description: RTCSessionDescriptionInit,
+  ) => {
+    await pc.setRemoteDescription(new RTCSessionDescription(description));
+    await flushPendingCandidates(targetUserId, pc);
+  };
+
   const createPeerConnection = (targetUserId: string, isInitiator: boolean) => {
-    const pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-      ],
-    });
+    // Never leave a stale connection behind for the same peer: reusing one from
+    // a previous call (old remote description, stopped tracks) breaks redials.
+    const existing = peerConnectionsRef.current[targetUserId];
+    if (existing) {
+      existing.oniceconnectionstatechange = null;
+      existing.close();
+    }
+    if (disconnectTimersRef.current[targetUserId]) {
+      clearTimeout(disconnectTimersRef.current[targetUserId]);
+      delete disconnectTimersRef.current[targetUserId];
+    }
+
+    const pc = new RTCPeerConnection({ iceServers: getIceServers() });
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
@@ -106,7 +164,7 @@ export function useWebRTC({
     };
 
     pc.ontrack = (event) => {
-      const stream = event.streams[0];
+      const stream = event.streams[0] || new MediaStream([event.track]);
       setIncomingStreams((prev) => ({
         ...prev,
         [targetUserId]: stream,
@@ -130,8 +188,29 @@ export function useWebRTC({
     };
 
     pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed" || pc.iceConnectionState === "closed") {
+      const state = pc.iceConnectionState;
+      if (state === "failed" || state === "closed") {
         handlePeerDisconnect(targetUserId);
+      } else if (state === "disconnected") {
+        // "disconnected" is often transient (network blip, Wi-Fi -> cellular);
+        // give ICE a chance to recover before tearing the call down.
+        if (disconnectTimersRef.current[targetUserId]) return;
+        disconnectTimersRef.current[targetUserId] = setTimeout(() => {
+          delete disconnectTimersRef.current[targetUserId];
+          if (
+            peerConnectionsRef.current[targetUserId] === pc &&
+            pc.iceConnectionState !== "connected" &&
+            pc.iceConnectionState !== "completed"
+          ) {
+            handlePeerDisconnect(targetUserId);
+          }
+        }, 8000);
+      } else if (
+        (state === "connected" || state === "completed") &&
+        disconnectTimersRef.current[targetUserId]
+      ) {
+        clearTimeout(disconnectTimersRef.current[targetUserId]);
+        delete disconnectTimersRef.current[targetUserId];
       }
     };
 
@@ -155,7 +234,7 @@ export function useWebRTC({
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      sendRtcOffer(targetUserId, offer);
+      sendRtcOffer(targetUserId, { type: offer.type, sdp: offer.sdp });
     } catch (err) {
       console.error("[WebRTC] Failed to start call:", err);
       alert("Microphone permission denied or not available.");
@@ -255,6 +334,7 @@ export function useWebRTC({
   };
 
   const stopListening = (targetUserId: string) => {
+    delete pendingCandidatesRef.current[targetUserId];
     const pc = peerConnectionsRef.current[targetUserId];
     if (pc) {
       pc.oniceconnectionstatechange = null;
@@ -421,11 +501,8 @@ export function useWebRTC({
 
       const pc = peerConnectionsRef.current[sender_id] || createPeerConnection(sender_id, false);
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription({
-          type: "offer",
-          sdp: offer.sdp,
-        }));
-        
+        await setRemoteAndFlush(sender_id, pc, { type: "offer", sdp: offer.sdp });
+
         // Determine what stream to send back
         let outStream = localStreamRef.current;
         if (audioCtxRef.current && listenerMixNodeRef.current) {
@@ -451,10 +528,7 @@ export function useWebRTC({
       if (!pc) return; // Must have an existing connection to upgrade
       
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription({
-          type: "offer",
-          sdp: offer.sdp,
-        }));
+        await setRemoteAndFlush(sender_id, pc, { type: "offer", sdp: offer.sdp });
 
         // Setup custom N-1 mix for this new speaker
         if (audioCtxRef.current && hostSourceRef.current) {
@@ -495,20 +569,13 @@ export function useWebRTC({
         }
         setActiveCallUserId(sender_id);
 
-        const pc = peerConnectionsRef.current[sender_id] || createPeerConnection(sender_id, false);
-        
-        // Add local tracks to pc if they haven't been added
-        const senders = pc.getSenders();
-        if (senders.length === 0) {
-          localStreamRef.current.getTracks().forEach((track) => {
-            pc.addTrack(track, localStreamRef.current!);
-          });
-        }
+        // A fresh offer is always a new call: start from a clean connection.
+        const pc = createPeerConnection(sender_id, false);
+        localStreamRef.current.getTracks().forEach((track) => {
+          pc.addTrack(track, localStreamRef.current!);
+        });
 
-        await pc.setRemoteDescription(new RTCSessionDescription({
-          type: "offer",
-          sdp: offer.sdp,
-        }));
+        await setRemoteAndFlush(sender_id, pc, { type: "offer", sdp: offer.sdp });
 
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -550,10 +617,7 @@ export function useWebRTC({
       if (!pc) return;
 
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription({
-          type: "answer",
-          sdp: answer.sdp,
-        }));
+        await setRemoteAndFlush(sender_id, pc, { type: "answer", sdp: answer.sdp });
       } catch (err) {
         console.error("[WebRTC] Error handling call answer:", err);
       }
@@ -562,8 +626,13 @@ export function useWebRTC({
 
   const handleRtcIceCandidate = async (msg: any) => {
     const { sender_id, candidate } = msg;
+    if (!sender_id || !candidate) return;
     const pc = peerConnectionsRef.current[sender_id];
-    if (!pc) return;
+    if (!pc || !pc.remoteDescription) {
+      // Buffer until the offer/answer for this peer has been applied.
+      (pendingCandidatesRef.current[sender_id] ||= []).push(candidate);
+      return;
+    }
 
     try {
       await pc.addIceCandidate(new RTCIceCandidate(candidate));
@@ -582,6 +651,7 @@ export function useWebRTC({
         pc.oniceconnectionstatechange = null;
         pc.close();
       });
+      Object.values(disconnectTimersRef.current).forEach(clearTimeout);
     };
   }, []);
 
