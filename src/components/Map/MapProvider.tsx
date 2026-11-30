@@ -488,12 +488,32 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     isBroadcastingAudio: webRTC.isBroadcastingAudio && webRTC.isSpaceHost,
     onSync: (msg) => {
       performance.mark("sync-start");
-      const userMap = new Map<string, any>();
-      for (const u of msg.users) {
-        if (u.user_id !== myUserId) userMap.set(u.user_id, u);
+
+      if (msg.delta) {
+        // Merge only what changed. `unchanged` heartbeats touch no state, so
+        // they do not re-render the marker tree at all.
+        const removed: string[] = msg.removed || [];
+        const incoming: any[] = msg.users || [];
+        if (incoming.length > 0 || removed.length > 0) {
+          setActiveUsers((prev) => {
+            const byId = new Map<string, any>(prev.map((u) => [u.user_id, u]));
+            for (const u of incoming) {
+              if (u.user_id === myUserId) continue;
+              byId.set(u.user_id, { ...(byId.get(u.user_id) || {}), ...u });
+            }
+            for (const id of removed) byId.delete(id);
+            return Array.from(byId.values());
+          });
+        }
+        if (msg.hotspots) setIntents(msg.hotspots);
+      } else {
+        const userMap = new Map<string, any>();
+        for (const u of msg.users || []) {
+          if (u.user_id !== myUserId) userMap.set(u.user_id, u);
+        }
+        setActiveUsers(Array.from(userMap.values()));
+        setIntents(msg.hotspots || []);
       }
-      setActiveUsers(Array.from(userMap.values()));
-      setIntents(msg.hotspots || []);
 
       requestAnimationFrame(() => {
         if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;

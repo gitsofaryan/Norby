@@ -40,9 +40,10 @@ function createAvatarMarkerIconRaw(
   const colorIndex = Math.abs(userId.split("").reduce((a, c) => a + c.charCodeAt(0), 0)) % MARKER_COLORS.length;
   const randomColor = MARKER_COLORS[colorIndex];
 
-  const ring = isMe ? "#000000" : randomColor;
+  // Theme tokens keep marker chrome readable on night tiles without a reload.
+  const ring = isMe ? "var(--marker-ink)" : randomColor;
   const shadow = isMe
-    ? `0 0 0 ${Math.round(3 * scale)}px #000, 0 4px 16px rgba(0,0,0,0.25)`
+    ? `0 0 0 ${Math.round(3 * scale)}px var(--marker-ink), 0 4px 16px rgba(0,0,0,0.25)`
     : `0 0 0 ${Math.round(2 * scale)}px ${randomColor}, 0 2px 12px rgba(0,0,0,0.15)`;
 
   return L.divIcon({
@@ -54,11 +55,11 @@ function createAvatarMarkerIconRaw(
           border: ${ringSize}px solid ${ring};
           box-shadow: ${shadow};
           overflow: hidden;
-          background: #ffffff;
+          background: var(--marker-surface);
           cursor: pointer;
         ">
           ${isGhostMode ? `
-            <div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:${Math.round(24 * scale)}px; background:#f4f4f5;">
+            <div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:${Math.round(24 * scale)}px; background:var(--marker-muted);">
               👻
             </div>
           ` : `
@@ -72,9 +73,9 @@ function createAvatarMarkerIconRaw(
         <div style="
           position:absolute; bottom:-2px; right:-2px;
           width:${emojiSize}px; height:${emojiSize}px; border-radius:50%;
-          background: ${isBroadcasting ? '#e11d48' : 'white'};
-          color: ${isBroadcasting ? 'white' : 'inherit'};
-          border: 1.5px solid #e4e4e7;
+          background: ${isBroadcasting ? '#e11d48' : 'var(--marker-emoji-bg)'};
+          color: ${isBroadcasting ? '#ffffff' : 'inherit'};
+          border: 1.5px solid var(--marker-emoji-border);
           display:flex; align-items:center; justify-content:center;
           font-size:${Math.round(isBroadcasting ? 8 * scale : 10 * scale)}px;
           box-shadow: 0 1px 4px rgba(0,0,0,0.1);

@@ -2,7 +2,7 @@
 
 export default function SpeederLoader() {
   return (
-    <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#FDFDFD] overflow-hidden px-8 text-center w-full">
+    <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-background overflow-hidden px-8 text-center w-full">
       {/* Injected Speeder Loader CSS */}
       <style>{`
         .loader {
@@ -17,7 +17,7 @@ export default function SpeederLoader() {
         .loader > span {
           height: 5px;
           width: 35px;
-          background: #000;
+          background: var(--loader-ink);
           position: absolute;
           top: -19px;
           left: 60px;
@@ -29,7 +29,7 @@ export default function SpeederLoader() {
           width: 0;
           height: 0;
           border-top: 6px solid transparent;
-          border-right: 100px solid #000;
+          border-right: 100px solid var(--loader-ink);
           border-bottom: 6px solid transparent;
         }
 
@@ -38,7 +38,7 @@ export default function SpeederLoader() {
           height: 22px;
           width: 22px;
           border-radius: 50%;
-          background: #000;
+          background: var(--loader-ink);
           position: absolute;
           right: -110px;
           top: -16px;
@@ -50,7 +50,7 @@ export default function SpeederLoader() {
           width: 0;
           height: 0;
           border-top: 0 solid transparent;
-          border-right: 55px solid #000;
+          border-right: 55px solid var(--loader-ink);
           border-bottom: 16px solid transparent;
           top: -16px;
           right: -98px;
@@ -60,7 +60,7 @@ export default function SpeederLoader() {
           position: absolute;
           height: 12px;
           width: 20px;
-          background: #000;
+          background: var(--loader-ink);
           border-radius: 20px 20px 0 0;
           transform: rotate(-40deg);
           right: -125px;
@@ -71,7 +71,7 @@ export default function SpeederLoader() {
           content: "";
           height: 12px;
           width: 12px;
-          background: #000;
+          background: var(--loader-ink);
           right: 4px;
           top: 7px;
           position: absolute;
@@ -86,7 +86,7 @@ export default function SpeederLoader() {
         .loader > span > span:nth-child(4) {
           width: 30px;
           height: 1px;
-          background: #000;
+          background: var(--loader-ink);
           position: absolute;
           animation: fazer1 0.2s linear infinite;
           will-change: transform, opacity;
@@ -152,7 +152,7 @@ export default function SpeederLoader() {
           position: absolute;
           height: 2px;
           width: 20%;
-          background: #000;
+          background: var(--loader-ink);
           opacity: 0.08;
           left: 0;
           will-change: transform, opacity;

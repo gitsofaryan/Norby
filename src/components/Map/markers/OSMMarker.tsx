@@ -12,9 +12,9 @@ export function OSMMarker({ place }: OSMMarkerProps) {
     <div style="
       width: 8px;
       height: 8px;
-      background-color: #a1a1aa;
+      background-color: var(--marker-osm-dot);
       border-radius: 50%;
-      border: 1.5px solid #ffffff;
+      border: 1.5px solid var(--marker-surface);
       box-shadow: 0 1px 3px rgba(0,0,0,0.15);
     "></div>
   `;

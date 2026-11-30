@@ -449,6 +449,16 @@ const directMessagesLocal = new Map<string, DirectMessage[]>(); // key: "sortedU
 // as the only copy at decision time. Cleared when a user disconnects.
 const blocksLocal = new Map<string, Set<string>>();
 
+// Per-socket snapshot used to send only what changed since the last sync.
+type SyncState = {
+  users: Map<string, string>;
+  hotspots: string;
+  lat: number;
+  lng: number;
+  range: number;
+  at: number;
+};
+
 // Short-lived single-use ticket registry: jti -> expiry (ms).
 const usedTickets = new Map<string, number>();
 
@@ -571,7 +581,18 @@ const server = createServer(async (req, res) => {
   res.end("Norby WebSocket server is running.");
 });
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({
+  server,
+  // Sync payloads are large, highly repetitive JSON (names, avatars, bios).
+  // Reusing the deflate context makes them cheap to compress and cuts the bytes
+  // a phone downloads every few seconds by roughly an order of magnitude.
+  perMessageDeflate: {
+    threshold: 512,
+    concurrencyLimit: 10,
+    clientNoContextTakeover: true,
+    serverNoContextTakeover: false,
+  },
+});
 
 // ── Local Broadcast ──────────────────────────────────────────────────────────
 function broadcastLocal(msg: object) {
@@ -744,6 +765,7 @@ async function sendSync(ws: WebSocket) {
 
   if (clientInfo.lat === 0 && clientInfo.lng === 0) {
     // BUG-19: Skip geo operations when coordinates are 0,0
+    (ws as any).syncState = undefined;
     ws.send(
       JSON.stringify({
         type: "sync",
@@ -858,11 +880,83 @@ async function sendSync(ws: WebSocket) {
     (hotspot) => toPublicHotspot(hotspot, clientInfo.user_id),
   );
 
+  // ── Incremental sync ─────────────────────────────────────────────────────
+  // Sending the whole neighbourhood every 3 seconds costs bandwidth and battery,
+  // and its size grows with crowd density ( ~585 B/user ). After the first full
+  // snapshot only changed users, departed ids and changed hotspots are sent.
+  // A full snapshot is forced when the viewer moves, changes radar range, or
+  // every 30s as a correction.
+  const now = Date.now();
+  const previous = (ws as any).syncState as SyncState | undefined;
+  const range = clampRange(clientInfo.radarRange);
+  const viewerMoved =
+    !previous ||
+    previous.range !== range ||
+    !withinKm(previous.lat, previous.lng, clientInfo.lat, clientInfo.lng, 0.2);
+
+  if (viewerMoved || now - previous!.at > 30000) {
+    const snapshot = new Map<string, string>();
+    for (const user of activeUsers) {
+      snapshot.set(user.user_id, JSON.stringify(user));
+    }
+    (ws as any).syncState = {
+      users: snapshot,
+      hotspots: JSON.stringify(activeHotspots),
+      lat: clientInfo.lat,
+      lng: clientInfo.lng,
+      range,
+      at: now,
+    } satisfies SyncState;
+
+    ws.send(
+      JSON.stringify({
+        type: "sync",
+        users: activeUsers,
+        hotspots: activeHotspots,
+        full: true,
+      }),
+    );
+    return;
+  }
+
+  const state = previous!;
+  const changed: typeof activeUsers = [];
+  const seen = new Set<string>();
+  for (const user of activeUsers) {
+    seen.add(user.user_id);
+    const fingerprint = JSON.stringify(user);
+    if (state.users.get(user.user_id) !== fingerprint) {
+      changed.push(user);
+      state.users.set(user.user_id, fingerprint);
+    }
+  }
+
+  const removed: string[] = [];
+  for (const id of state.users.keys()) {
+    if (!seen.has(id)) {
+      removed.push(id);
+      state.users.delete(id);
+    }
+  }
+
+  const hotspotsJson = JSON.stringify(activeHotspots);
+  const hotspotsChanged = hotspotsJson !== state.hotspots;
+  if (hotspotsChanged) state.hotspots = hotspotsJson;
+  state.at = now;
+
+  if (changed.length === 0 && removed.length === 0 && !hotspotsChanged) {
+    // A tiny heartbeat keeps the client's "nearby" state fresh without a body.
+    ws.send(JSON.stringify({ type: "sync", delta: true, unchanged: true }));
+    return;
+  }
+
   ws.send(
     JSON.stringify({
       type: "sync",
-      users: activeUsers,
-      hotspots: activeHotspots,
+      delta: true,
+      users: changed,
+      removed,
+      ...(hotspotsChanged ? { hotspots: activeHotspots } : {}),
     }),
   );
 }

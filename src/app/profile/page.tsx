@@ -1,7 +1,8 @@
 "use client";
 
 import { useAuth, getAvatarUrl } from "@/hooks/useAuth";
-import { LogIn, LogOut, Loader2, Shield, X, Sparkles, Shuffle, Check, Upload, ChevronRight, Volume2, HelpCircle, Ghost, Code2, Camera, BriefcaseBusiness, AtSign } from "lucide-react";
+import { LogIn, LogOut, Loader2, Shield, X, Sparkles, Shuffle, Check, Upload, ChevronRight, Volume2, HelpCircle, Ghost, Code2, Camera, BriefcaseBusiness, AtSign, Moon, Sun, MonitorSmartphone } from "lucide-react";
+import { useTheme, type ThemeChoice } from "@/components/providers/ThemeProvider";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
@@ -76,8 +77,15 @@ const GRADIENTS = [
   "linear-gradient(135deg, #ebc0fd 0%, #d9ded8 100%)", // Lavender
 ];
 
+const THEME_OPTIONS: { key: ThemeChoice; label: string; icon: typeof Sun }[] = [
+  { key: "light", label: "Light", icon: Sun },
+  { key: "dark", label: "Dark", icon: Moon },
+  { key: "system", label: "Auto", icon: MonitorSmartphone },
+];
+
 export default function ProfilePage() {
   const { isSignedIn, isLoading, user, profile, saveProfile, signIn, signOut, unblockUser } = useAuth();
+  const { theme, setTheme } = useTheme();
   const router = useRouter();
 
   const [gradientIdx, setGradientIdx] = useState<number>(0);
@@ -704,6 +712,38 @@ export default function ProfilePage() {
           <h3 className="text-[10px] font-bold tracking-widest uppercase text-zinc-400">App Preferences</h3>
         </div>
 
+        {/* Appearance */}
+        <div className="px-4 py-3 border-b border-zinc-50">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
+                {theme === "dark" ? <Moon size={14} className="text-zinc-500" /> : <Sun size={14} className="text-zinc-500" />}
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-zinc-800">Appearance</p>
+                <p className="text-[9px] text-zinc-400 leading-relaxed">Light, dark, or follow your device</p>
+              </div>
+            </div>
+          </div>
+          <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-xl bg-zinc-100 p-1" role="group" aria-label="Theme">
+            {THEME_OPTIONS.map(({ key, label, icon: Icon }) => {
+              const active = theme === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTheme(key)}
+                  aria-pressed={active}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[10px] font-bold transition-colors ${active ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800"}`}
+                >
+                  <Icon size={12} />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Mute Sound Effects */}
         <div className="px-4 py-3 flex items-center justify-between gap-3 border-b border-zinc-50">
           <div className="flex items-center gap-2.5">
@@ -888,7 +928,7 @@ export default function ProfilePage() {
                   <div
                     className="w-24 h-24 rounded-2xl border border-zinc-200 shadow-inner overflow-hidden flex items-center justify-center relative"
                     style={{
-                      backgroundImage: 'conic-gradient(#f4f4f5 25%, white 0 50%, #f4f4f5 0 75%, white 0)',
+                      backgroundImage: 'conic-gradient(var(--surface-raised) 25%, var(--surface) 0 50%, var(--surface-raised) 0 75%, var(--surface) 0)',
                       backgroundSize: '16px 16px'
                     }}
                   >

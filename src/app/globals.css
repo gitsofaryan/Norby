@@ -1,11 +1,52 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
+/* Class-based dark mode so the Profile toggle can override the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: #ffffff;
   --foreground: #0f0f0f;
+  --surface: #ffffff;
+  --surface-muted: #fafafa;
+  --surface-raised: #f4f4f5;
+  --border: #e4e4e7;
+  --border-soft: #f4f4f5;
+
+  /* Colors used inside Leaflet marker HTML strings and injected <style>
+     blocks. They live here so a theme switch repaints them without a reload. */
+  --marker-surface: #ffffff;
+  --marker-muted: #f4f4f5;
+  --marker-ink: #000000;
+  --marker-emoji-bg: #ffffff;
+  --marker-emoji-border: #e4e4e7;
+  --marker-osm-dot: #a1a1aa;
+  --tooltip-surface: #ffffff;
+  --tooltip-ink: #18181b;
+  --loader-ink: #000000;
   --font-geist-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-geist-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.dark {
+  --background: #09090b;
+  --foreground: #fafafa;
+  --surface: #18181b;
+  --surface-muted: #131316;
+  --surface-raised: #27272a;
+  --border: #3f3f46;
+  --border-soft: #27272a;
+
+  --marker-surface: #18181b;
+  --marker-muted: #27272a;
+  --marker-ink: #fafafa;
+  --marker-emoji-bg: #27272a;
+  --marker-emoji-border: #3f3f46;
+  --marker-osm-dot: #71717a;
+  --tooltip-surface: #18181b;
+  --tooltip-ink: #fafafa;
+  --loader-ink: #fafafa;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -67,6 +108,131 @@ html, body {
   display: none !important; /* Chrome, Safari, Opera, Webkit */
   width: 0 !important;
   height: 0 !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Dark theme
+
+   The UI is written with a compact set of zinc/white utilities. Rather than
+   adding a `dark:` variant to ~1,000 class lists, the same palette is remapped
+   once here, inside the utilities layer so hover/focus variants still win.
+   `:where()` keeps specificity at (0,1,0), which is what lets those variants
+   override the mapping.
+   ═════════════════════════════════════════════════════════════════════════ */
+@layer utilities {
+  .dark :where(.bg-white) { background-color: var(--surface); }
+  .dark :where(.bg-zinc-50) { background-color: var(--surface-muted); }
+  .dark :where(.bg-zinc-100) { background-color: var(--surface-raised); }
+  .dark :where(.bg-zinc-200) { background-color: #3f3f46; }
+  .dark :where(.bg-zinc-300) { background-color: #52525b; }
+  .dark :where(.bg-zinc-900) { background-color: #fafafa; }
+  .dark :where(.bg-zinc-800) { background-color: #e4e4e7; }
+  .dark :where(.bg-black) { background-color: #fafafa; }
+  .dark :where(.bg-white\/95) { background-color: rgb(24 24 27 / 0.95); }
+  .dark :where(.bg-white\/90) { background-color: rgb(24 24 27 / 0.9); }
+  .dark :where(.bg-zinc-50\/50) { background-color: rgb(19 19 22 / 0.5); }
+  .dark :where(.bg-zinc-50\/60) { background-color: rgb(19 19 22 / 0.6); }
+
+  .dark :where(.text-zinc-900) { color: #fafafa; }
+  .dark :where(.text-zinc-800) { color: #f4f4f5; }
+  .dark :where(.text-zinc-700) { color: #e4e4e7; }
+  .dark :where(.text-zinc-600) { color: #d4d4d8; }
+  .dark :where(.text-zinc-500) { color: #a1a1aa; }
+  .dark :where(.text-zinc-950) { color: #ffffff; }
+  .dark :where(.text-black) { color: #fafafa; }
+
+  /* Primary buttons are zinc-900 with white text; invert them in dark mode. */
+  .dark :where(.bg-zinc-900) :where(.text-white),
+  .dark :where(.bg-black) :where(.text-white) { color: #09090b; }
+  .dark :where(.bg-zinc-900):where(.text-white),
+  .dark :where(.bg-black):where(.text-white) { color: #09090b; }
+
+  .dark :where(.border-zinc-200) { border-color: var(--border); }
+  .dark :where(.border-zinc-100) { border-color: var(--border-soft); }
+  .dark :where(.border-zinc-50) { border-color: var(--border-soft); }
+  .dark :where(.border-zinc-300) { border-color: #52525b; }
+  .dark :where(.border-zinc-900) { border-color: #fafafa; }
+  .dark :where(.border-zinc-200\/60) { border-color: rgb(63 63 70 / 0.6); }
+  .dark :where(.border-zinc-200\/50) { border-color: rgb(63 63 70 / 0.5); }
+  .dark :where(.border-zinc-200\/80) { border-color: rgb(63 63 70 / 0.8); }
+  .dark :where(.divide-zinc-50) > * + * { border-color: var(--border-soft); }
+  .dark :where(.divide-zinc-100) > * + * { border-color: var(--border-soft); }
+
+  /* Tinted status surfaces become low-alpha tints instead of pastel blocks. */
+  .dark :where(.bg-amber-50) { background-color: rgb(245 158 11 / 0.14); }
+  .dark :where(.bg-amber-100) { background-color: rgb(245 158 11 / 0.22); }
+  .dark :where(.bg-rose-50) { background-color: rgb(244 63 94 / 0.14); }
+  .dark :where(.bg-rose-100) { background-color: rgb(244 63 94 / 0.22); }
+  .dark :where(.bg-emerald-50) { background-color: rgb(16 185 129 / 0.14); }
+  .dark :where(.border-amber-200) { border-color: rgb(245 158 11 / 0.35); }
+  .dark :where(.border-rose-100) { border-color: rgb(244 63 94 / 0.3); }
+  .dark :where(.border-rose-200) { border-color: rgb(244 63 94 / 0.35); }
+  .dark :where(.border-emerald-200) { border-color: rgb(16 185 129 / 0.35); }
+  .dark :where(.text-amber-900) { color: #fcd34d; }
+  .dark :where(.text-amber-950) { color: #fde68a; }
+  .dark :where(.text-amber-800) { color: #fcd34d; }
+
+  /* Hover states stay legible on dark surfaces. */
+  .dark .hover\:bg-zinc-50:hover { background-color: #27272a; }
+  .dark .hover\:bg-zinc-100:hover { background-color: #3f3f46; }
+  .dark .hover\:bg-zinc-200:hover { background-color: #52525b; }
+  .dark .hover\:bg-white:hover { background-color: #27272a; }
+  .dark .hover\:bg-black:hover { background-color: #e4e4e7; }
+  .dark .hover\:bg-zinc-900:hover { background-color: #e4e4e7; }
+  .dark .hover\:border-zinc-300:hover { border-color: #52525b; }
+  .dark .hover\:border-zinc-400:hover { border-color: #71717a; }
+  .dark .hover\:text-zinc-900:hover { color: #fafafa; }
+}
+
+.dark ::selection {
+  background: #3f3f46;
+  color: #fafafa;
+}
+
+/* Map tiles are raster and light-only, so invert them into a night map. */
+.dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9);
+}
+.dark .leaflet-container {
+  background: #131316;
+}
+.dark .leaflet-popup-content-wrapper {
+  background: #18181b !important;
+  border-color: #3f3f46 !important;
+  color: #fafafa !important;
+}
+.dark .leaflet-popup.cloudy-popup .leaflet-popup-content-wrapper {
+  background: rgba(24, 24, 27, 0.85) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+.dark .cloudy-div {
+  background: rgba(24, 24, 27, 0.85) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+/* OSM tooltips are Leaflet's own white chrome, not our markup. */
+.dark .leaflet-tooltip {
+  background: var(--tooltip-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--tooltip-ink) !important;
+}
+.dark .leaflet-tooltip-top::before { border-top-color: var(--tooltip-surface) !important; }
+.dark .leaflet-tooltip-bottom::before { border-bottom-color: var(--tooltip-surface) !important; }
+.dark .leaflet-tooltip-left::before { border-left-color: var(--tooltip-surface) !important; }
+.dark .leaflet-tooltip-right::before { border-right-color: var(--tooltip-surface) !important; }
+
+.dark .leaflet-control-attribution {
+  background: rgba(24, 24, 27, 0.85) !important;
+  color: #a1a1aa !important;
+}
+
+/* Respect users who ask the OS to reduce motion (also cheaper to render). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Glassmorphism Cloudy Div & Popup style */

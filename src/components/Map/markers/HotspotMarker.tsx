@@ -41,15 +41,15 @@ function createHotspotMarkerIconRaw(avatarUrl: string, vibeEmoji: string, zoom: 
         ">
           <!-- Main Cloud bubble -->
           <div style="
-            background: #ffffff;
-            border: 2px solid #000000;
+            background: var(--marker-surface);
+            border: 2px solid var(--marker-ink);
             border-radius: ${Math.round(14 * scale)}px;
             padding: ${Math.round(4 * scale)}px ${Math.round(8 * scale)}px;
             box-shadow: 0 4px 10px rgba(0,0,0,0.12);
             font-family: system-ui, -apple-system, sans-serif;
             font-size: ${Math.round(8 * scale)}px;
             font-weight: 800;
-            color: #000000;
+            color: var(--marker-ink);
             white-space: nowrap;
             max-width: ${Math.round(100 * scale)}px;
             overflow: hidden;
@@ -74,8 +74,8 @@ function createHotspotMarkerIconRaw(avatarUrl: string, vibeEmoji: string, zoom: 
               width: ${Math.round(6 * scale)}px;
               height: ${Math.round(6 * scale)}px;
               border-radius: 50%;
-              border: 1.5px solid #000;
-              background: #fff;
+              border: 1.5px solid var(--marker-ink);
+              background: var(--marker-surface);
               top: -${Math.round(1 * scale)}px;
               left: 54%;
               transform: translateX(-50%);
@@ -86,8 +86,8 @@ function createHotspotMarkerIconRaw(avatarUrl: string, vibeEmoji: string, zoom: 
               width: ${Math.round(4 * scale)}px;
               height: ${Math.round(4 * scale)}px;
               border-radius: 50%;
-              border: 1.5px solid #000;
-              background: #fff;
+              border: 1.5px solid var(--marker-ink);
+              background: var(--marker-surface);
               top: ${Math.round(3 * scale)}px;
               left: 49%;
               transform: translateX(-50%);
@@ -98,8 +98,8 @@ function createHotspotMarkerIconRaw(avatarUrl: string, vibeEmoji: string, zoom: 
               width: ${Math.round(2 * scale)}px;
               height: ${Math.round(2 * scale)}px;
               border-radius: 50%;
-              border: 1px solid #000;
-              background: #fff;
+              border: 1px solid var(--marker-ink);
+              background: var(--marker-surface);
               top: ${Math.round(7 * scale)}px;
               left: 45%;
               transform: translateX(-50%);
@@ -146,10 +146,10 @@ function createHotspotMarkerIconRaw(avatarUrl: string, vibeEmoji: string, zoom: 
           width:${coreSize}px;
           height:${coreSize}px;
           border-radius:50%;
-          border: 2px solid #000;
+          border: 2px solid var(--marker-ink);
           box-shadow: 0 0 15px rgba(255,193,7,0.5);
           overflow: hidden;
-          background: #ffffff;
+          background: var(--marker-surface);
           cursor: pointer;
           z-index: 2;
         ">
@@ -163,7 +163,7 @@ function createHotspotMarkerIconRaw(avatarUrl: string, vibeEmoji: string, zoom: 
           position:absolute; bottom:-1px; right:-1px;
           width:${emojiSize}px; height:${emojiSize}px; border-radius:50%;
           background: #FFC107;
-          border: 1.5px solid #000;
+          border: 1.5px solid var(--marker-ink);
           display:flex; align-items:center; justify-content:center;
           font-size:${Math.round(10 * scale)}px;
           box-shadow: 0 2px 5px rgba(0,0,0,0.2);

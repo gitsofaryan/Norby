@@ -290,6 +290,32 @@ describe('WebSocket Server Integration', () => {
     expect((await ack).reportId).toMatch(/^rep_/);
   });
 
+  it('sends a full snapshot once, then light deltas', async () => {
+    const viewer = await open('delta-viewer');
+
+    // Far from every other test user so the nearby set is just this viewer.
+    const fullSync = waitFor(
+      viewer,
+      (msg) => msg.type === 'sync' && msg.full === true,
+      4000,
+    );
+    await register(viewer, { id: 'delta-viewer', lat: 55, lng: 10 });
+    const full = await fullSync;
+    expect(Array.isArray(full.users)).toBe(true);
+
+    const deltaSync = waitFor(
+      viewer,
+      (msg) => msg.type === 'sync' && msg.delta === true,
+      4000,
+    );
+    viewer.send(JSON.stringify({ type: 'request_sync' }));
+    const delta = await deltaSync;
+
+    // Nothing moved, so the steady-state sync carries no user bodies at all.
+    expect(delta.unchanged).toBe(true);
+    expect(JSON.stringify(delta).length).toBeLessThan(120);
+  });
+
   it('never leaks hotspot chat logs or rosters to non-members', async () => {
     const host = await open('hotspot-host');
     const stranger = await open('hotspot-stranger');

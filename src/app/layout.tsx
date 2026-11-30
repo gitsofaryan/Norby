@@ -8,6 +8,7 @@ import { MapProvider } from "@/components/Map/MapProvider";
 import { CallOverlay } from "@/components/Map/CallOverlay";
 import { IncomingCallModal } from "@/components/Map/overlays/IncomingCallModal";
 import { ActiveCallHUD } from "@/components/Map/overlays/ActiveCallHUD";
+import { ThemeProvider, THEME_INIT_SCRIPT } from "@/components/providers/ThemeProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -30,7 +31,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#ffffff",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+  ],
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -48,9 +52,13 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
+        {/* Runs before first paint so dark mode never flashes white. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <link rel="preconnect" href="https://api.dicebear.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://tile.openstreetmap.org" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://a.tile.openstreetmap.org" />
       </head>
-      <body className="h-full bg-white text-zinc-900 selection:bg-zinc-200 overflow-hidden" suppressHydrationWarning>
+      <body className="h-full bg-background text-foreground selection:bg-zinc-200 overflow-hidden" suppressHydrationWarning>
         <Script src="https://js.puter.com/v2/" strategy="afterInteractive" />
         {process.env.NODE_ENV === "production" && (
         <Script id="register-sw" strategy="afterInteractive">
@@ -70,6 +78,7 @@ export default function RootLayout({
           `}
         </Script>
         )}
+        <ThemeProvider>
         <AuthProvider>
           <ErrorBoundary>
             <LoadingProvider>
@@ -87,6 +96,7 @@ export default function RootLayout({
             </LoadingProvider>
           </ErrorBoundary>
         </AuthProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

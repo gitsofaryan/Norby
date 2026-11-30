@@ -10,14 +10,32 @@ import { useRouter } from "next/navigation";
 import { useMapContext } from "./MapProvider";
 import { UserMarker } from "./markers/UserMarker";
 import { HotspotMarker } from "./markers/HotspotMarker";
-import { UserDrawer } from "./drawers/UserDrawer";
-import { HotspotDrawer } from "./drawers/HotspotDrawer";
-import { SpaceDrawer } from "./drawers/SpaceDrawer";
+import dynamic from "next/dynamic";
 import { VibeFilterBar } from "./overlays/VibeFilterBar";
 import { FloatingControls } from "./overlays/FloatingControls";
-import { IntentModal } from "./overlays/IntentModal";
 import { RouteHUD } from "./overlays/RouteHUD";
 import { LocationGate } from "./overlays/LocationGate";
+import { useTheme } from "@/components/providers/ThemeProvider";
+import { getRouteColors } from "@/lib/theme-colors";
+
+// Drawers and the composer are only needed after a tap, so they load on demand
+// instead of shipping in the map's first bundle.
+const UserDrawer = dynamic(
+  () => import("./drawers/UserDrawer").then((m) => m.UserDrawer),
+  { ssr: false },
+);
+const HotspotDrawer = dynamic(
+  () => import("./drawers/HotspotDrawer").then((m) => m.HotspotDrawer),
+  { ssr: false },
+);
+const SpaceDrawer = dynamic(
+  () => import("./drawers/SpaceDrawer").then((m) => m.SpaceDrawer),
+  { ssr: false },
+);
+const IntentModal = dynamic(
+  () => import("./overlays/IntentModal").then((m) => m.IntentModal),
+  { ssr: false },
+);
 
 // private MapController component to synchronize Leaflet instance states
 function MapController({
@@ -115,6 +133,9 @@ import { OSMMarker } from "./markers/OSMMarker";
 
 
 function LiveMapContent() {
+  // Leaflet paths take colors as attributes, so they follow the theme via React.
+  const { resolvedTheme } = useTheme();
+  const routeColors = getRouteColors(resolvedTheme);
   const {
     location,
     zoom,
@@ -469,19 +490,19 @@ function LiveMapContent() {
           <>
             <Polyline
               positions={activeRoute.coordinates}
-              color="#000000"
+              color={routeColors.halo}
               weight={10}
               opacity={0.15}
             />
             <Polyline
               positions={activeRoute.coordinates}
-              color="#f43f5e"
+              color={routeColors.line}
               weight={6}
               opacity={0.8}
             />
             <Polyline
               positions={activeRoute.coordinates}
-              color="#ffffff"
+              color={routeColors.dash}
               weight={2.5}
               opacity={0.95}
               dashArray="6, 8"
