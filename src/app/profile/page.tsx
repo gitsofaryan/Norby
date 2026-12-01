@@ -520,6 +520,21 @@ export default function ProfilePage() {
           <ThemeSwitcher className="mt-2.5 grid grid-cols-3 gap-1" />
         </div>
 
+        {/* Privacy preview */}
+        <div className="px-4 py-3 border-b border-zinc-50">
+          <div className="flex items-start gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
+              <Shield size={14} className="text-zinc-500" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-zinc-800">Privacy</p>
+              <p className="text-[9px] text-zinc-400 leading-relaxed">
+                Others only see an approximate area (~150 m) around you. Turn on Ghost Mode below to disappear entirely.
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Mute Sound Effects */}
         <div className="px-4 py-3 flex items-center justify-between gap-3 border-b border-zinc-50">
           <div className="flex items-center gap-2.5">
