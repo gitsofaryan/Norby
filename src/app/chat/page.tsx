@@ -23,7 +23,12 @@ import {
 } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import ReactMarkdown from "react-markdown";
+import dynamic from "next/dynamic";
+
+// Message bodies are the only thing that needs markdown, and the signed-out
+// screen has none — so the parser loads with the first message instead of
+// sitting in the route's first load.
+const ReactMarkdown = dynamic(() => import("react-markdown"), { ssr: false });
 import Link from "next/link";
 
 export default function ChatPage() {

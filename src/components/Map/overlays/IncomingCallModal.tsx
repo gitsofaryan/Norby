@@ -2,7 +2,7 @@
 
 import { useMapContext } from "../MapProvider";
 import { Phone, PhoneOff } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/components/ui/motion-lite";
 import { useEffect } from "react";
 import { playSound } from "@/lib/sounds";
 

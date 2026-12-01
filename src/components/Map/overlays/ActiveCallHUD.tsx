@@ -1,7 +1,7 @@
 "use client";
 
 import { useMapContext } from "../MapProvider";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/components/ui/motion-lite";
 import { Phone, PhoneOff, Mic, MicOff } from "lucide-react";
 import { useState, useEffect } from "react";
 import { getAvatarUrl } from "@/hooks/useAuth";

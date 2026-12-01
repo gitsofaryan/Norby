@@ -1,9 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/components/ui/motion-lite";
 import { MapPin, ShieldCheck, Loader2, ChevronRight, Navigation } from "lucide-react";
 import { useMapContext } from "../MapProvider";
+import type { GeolocationStatus } from "@/hooks/useGeolocation";
+
+const FAILED_STATUSES: GeolocationStatus[] = ["denied", "insecure", "unavailable", "timeout"];
+
+function hasLocationFailed(status: GeolocationStatus) {
+  return FAILED_STATUSES.includes(status);
+}
 
 /**
  * First-run gate.
@@ -26,6 +33,11 @@ export function LocationGate() {
   const [showCities, setShowCities] = useState(false);
 
   if (location) return null;
+
+  // The browser/OS owns the permission prompt. Until that attempt has
+  // actually failed there is nothing to explain, and an in-app card here would
+  // sit on top of the native "Allow while using the app" dialog.
+  if (!hasLocationFailed(locStatus)) return null;
 
   const denied = locStatus === "denied";
   const insecure = locStatus === "insecure";

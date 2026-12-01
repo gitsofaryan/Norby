@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { loadPuter } from "@/lib/puter";
 
 declare global {
   interface Window {
@@ -76,6 +77,25 @@ export function getAvatarUrl(seed: string): string {
   return `https://api.dicebear.com/9.x/${style}/svg?seed=${encodeURIComponent(seed)}`;
 }
 
+/**
+ * Puter keeps its session token in localStorage (and app deployments may use a
+ * cookie). Reading it synchronously distinguishes a signed-out visitor from an
+ * unknown one without downloading the SDK.
+ */
+const PUTER_TOKEN_KEYS = ["puter.auth.token", "puter.auth.token.v2"];
+
+function hasStoredPuterSession(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    if (PUTER_TOKEN_KEYS.some((key) => Boolean(localStorage.getItem(key)))) return true;
+    return /(?:^|;\s*)puter\.auth\.token(?:\.v2)?=/.test(document.cookie);
+  } catch {
+    // Storage can throw in private mode; keep the previous behaviour rather
+    // than wrongly treating a signed-in person as signed out.
+    return true;
+  }
+}
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -136,12 +156,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     const checkAuth = async () => {
       try {
-        let retries = 0;
-        while (!window.puter && retries < 20) {
-          await new Promise((r) => setTimeout(r, 150));
-          retries++;
-        }
-        if (window.puter) {
+        // Rendering a signed-out visitor must not wait for the 172 KB SDK.
+        // Puter persists its session under these keys, so an absent token is a
+        // definitive "signed out": show the app now and fetch the SDK only if
+        // the person actually signs in.
+        if (!hasStoredPuterSession()) return;
+
+        const api = await loadPuter();
+        if (api) {
           const signedIn = window.puter.auth.isSignedIn();
           setIsSignedIn(signedIn);
           if (signedIn) {
@@ -219,7 +241,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const signIn = async () => {
-    if (!window.puter) return;
+    if (!(await loadPuter())) return;
     setIsLoading(true);
     try {
       await window.puter.auth.signIn();

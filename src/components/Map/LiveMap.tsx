@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { MapContainer, TileLayer, useMap, Polyline } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "@/components/ui/motion-lite";
 import { Compass, ChevronRight, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -149,7 +149,6 @@ function LiveMapContent() {
     filteredUsers,
     filteredHotspots,
     activeRoute,
-    connectionFailed,
     myUserId,
     handle,
     myAvatarUrl,
@@ -429,26 +428,6 @@ function LiveMapContent() {
 
   return (
     <div className="absolute inset-0">
-      <AnimatePresence>
-        {connectionFailed && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="absolute top-4 left-4 right-4 z-[999] md:max-w-md md:mx-auto bg-amber-50/95 backdrop-blur-md border border-amber-200 rounded-2xl p-3.5 shadow-md flex items-center gap-3"
-          >
-            <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0 text-amber-800 font-bold">
-              ⚠️
-            </div>
-            <div className="flex-1 min-w-0">
-              <h4 className="text-xs font-bold text-amber-900 leading-tight">Connection Issue</h4>
-              <p className="text-[10px] text-amber-700/90 font-medium mt-0.5 leading-normal">
-                Reconnecting to live sync server. Check your internet connection.
-              </p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
       <MapContainer
         // Neutral initial view only; it is never treated as the user's location.
         center={[location?.lat ?? 0, location?.lng ?? 0]}

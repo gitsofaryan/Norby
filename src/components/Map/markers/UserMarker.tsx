@@ -308,13 +308,6 @@ const MemoizedUserMarkerComponent = ({
                 "{rawUser.bio}"
               </p>
             )}
-
-            <div className="w-full py-1.5 px-2 bg-zinc-900/5 rounded-xl border border-zinc-900/5">
-              <span className="text-[8px] font-extrabold tracking-wider uppercase text-zinc-500 leading-none flex items-center justify-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live & Syncing
-              </span>
-            </div>
           </div>
         </Popup>
       </Marker>

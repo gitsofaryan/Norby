@@ -6,6 +6,10 @@ const withPWA = withPWAInit({
   disable: process.env.NODE_ENV === "development",
   register: true,
   extendDefaultRuntimeCaching: true,
+  // Serve a real page instead of the browser's error when a navigation has no
+  // network and no cached document (precaches the route and wires the catch
+  // handler through next-pwa's own fallback support).
+  fallbacks: { document: "/offline" },
   workboxOptions: {
     runtimeCaching: [
       {
@@ -18,6 +22,38 @@ const withPWA = withPWAInit({
           expiration: {
             maxEntries: 1000,
             maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
+          },
+          cacheableResponse: {
+            statuses: [0, 200],
+          },
+        },
+      },
+      {
+        // Avatars are deterministic SVGs; caching them removes a round trip
+        // from every marker on a repeat visit.
+        urlPattern: ({ url }) => url.hostname === "api.dicebear.com",
+        handler: "CacheFirst",
+        options: {
+          cacheName: "norby-avatars",
+          expiration: {
+            maxEntries: 300,
+            maxAgeSeconds: 7 * 24 * 60 * 60,
+          },
+          cacheableResponse: {
+            statuses: [0, 200],
+          },
+        },
+      },
+      {
+        // Nearby places: fresh when online, usable for an hour when flaky.
+        urlPattern: ({ url }) => url.pathname.startsWith("/api/osm"),
+        handler: "NetworkFirst",
+        options: {
+          cacheName: "norby-nearby",
+          networkTimeoutSeconds: 4,
+          expiration: {
+            maxEntries: 40,
+            maxAgeSeconds: 60 * 60,
           },
           cacheableResponse: {
             statuses: [0, 200],

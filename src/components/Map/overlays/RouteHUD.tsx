@@ -2,7 +2,7 @@
 
 import { useMapContext } from "../MapProvider";
 import { formatDistance, formatDuration, TransportMode } from "@/lib/routing";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/components/ui/motion-lite";
 import { X, Navigation, Footprints, Bike, Car, Loader2 } from "lucide-react";
 
 export function RouteHUD() {

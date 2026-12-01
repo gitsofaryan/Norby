@@ -59,7 +59,6 @@ export default function RootLayout({
         <link rel="dns-prefetch" href="https://a.tile.openstreetmap.org" />
       </head>
       <body className="h-full bg-background text-foreground selection:bg-zinc-200 overflow-hidden" suppressHydrationWarning>
-        <Script src="https://js.puter.com/v2/" strategy="afterInteractive" />
         {process.env.NODE_ENV === "production" && (
         <Script id="register-sw" strategy="afterInteractive">
           {`

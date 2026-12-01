@@ -10,6 +10,7 @@
     "lint": "eslint",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:load": "vitest run tests/integration/scalability.test.ts",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {

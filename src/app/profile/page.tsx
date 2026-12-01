@@ -83,9 +83,34 @@ const THEME_OPTIONS: { key: ThemeChoice; label: string; icon: typeof Sun }[] = [
   { key: "system", label: "Auto", icon: MonitorSmartphone },
 ];
 
+/** Light / Dark / Auto segmented control, shared by both Profile views. */
+function ThemeSwitcher({ className = "" }: { className?: string }) {
+  const { theme, setTheme } = useTheme();
+
+  return (
+    <div className={`rounded-xl bg-zinc-100 p-1 ${className}`} role="group" aria-label="Theme">
+      {THEME_OPTIONS.map(({ key, label, icon: Icon }) => {
+        const active = theme === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTheme(key)}
+            aria-pressed={active}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[10px] font-bold transition-colors ${active ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800"}`}
+          >
+            <Icon size={12} />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function ProfilePage() {
   const { isSignedIn, isLoading, user, profile, saveProfile, signIn, signOut, unblockUser } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme } = useTheme();
   const router = useRouter();
 
   const [gradientIdx, setGradientIdx] = useState<number>(0);
@@ -323,7 +348,7 @@ export default function ProfilePage() {
     return (
       <div className="flex flex-col items-center justify-center h-full px-8 text-center bg-white select-none">
         <motion.div
-          initial={{ scale: 0.9, opacity: 0 }}
+          initial={{ scale: 0.9, opacity: 1 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: "spring", stiffness: 280 }}
           className="w-20 h-20 rounded-[24px] bg-zinc-100 flex items-center justify-center mb-6 text-4xl shadow-sm"
@@ -332,7 +357,7 @@ export default function ProfilePage() {
         </motion.div>
 
         <motion.h1
-          initial={{ y: 8, opacity: 0 }}
+          initial={{ y: 8, opacity: 1 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.1 }}
           className="text-3xl font-black tracking-tight mb-2 text-zinc-900"
@@ -341,7 +366,7 @@ export default function ProfilePage() {
         </motion.h1>
 
         <motion.p
-          initial={{ y: 8, opacity: 0 }}
+          initial={{ y: 8, opacity: 1 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.2 }}
           className="text-sm text-zinc-400 mb-10 max-w-[240px] leading-relaxed"
@@ -350,7 +375,7 @@ export default function ProfilePage() {
         </motion.p>
 
         <motion.button
-          initial={{ y: 8, opacity: 0 }}
+          initial={{ y: 8, opacity: 1 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.3 }}
           whileTap={{ scale: 0.97 }}
@@ -360,6 +385,10 @@ export default function ProfilePage() {
           <LogIn className="w-4 h-4" />
           Continue with Puter
         </motion.button>
+
+        <div className="mt-6 w-full max-w-[240px]">
+          <ThemeSwitcher className="grid grid-cols-3 gap-1" />
+        </div>
 
         <p className="text-zinc-400 text-[10px] mt-5 leading-relaxed">
           Free · No email needed · Powered by Puter
@@ -468,6 +497,94 @@ export default function ProfilePage() {
 
 
       </div>
+
+      {/* ═══════════════ APP PREFERENCES ═══════════════ */}
+      <div className="bg-white mx-3 mt-3 rounded-2xl border border-zinc-100 overflow-hidden">
+        <div className="px-4 py-3 border-b border-zinc-50">
+          <h3 className="text-[10px] font-bold tracking-widest uppercase text-zinc-400">App Preferences</h3>
+        </div>
+
+        {/* Appearance */}
+        <div className="px-4 py-3 border-b border-zinc-50">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
+                {theme === "dark" ? <Moon size={14} className="text-zinc-500" /> : <Sun size={14} className="text-zinc-500" />}
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-zinc-800">Appearance</p>
+                <p className="text-[9px] text-zinc-400 leading-relaxed">Light, dark, or follow your device</p>
+              </div>
+            </div>
+          </div>
+          <ThemeSwitcher className="mt-2.5 grid grid-cols-3 gap-1" />
+        </div>
+
+        {/* Mute Sound Effects */}
+        <div className="px-4 py-3 flex items-center justify-between gap-3 border-b border-zinc-50">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
+              <Volume2 size={14} className="text-zinc-500" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-zinc-800">Sound Effects</p>
+              <p className="text-[9px] text-zinc-400 leading-relaxed">Play audio chimes and waves</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleToggleMuteSounds(!muteSounds)}
+            className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${muteSounds ? "bg-zinc-200" : "bg-zinc-900"}`}
+          >
+            <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${muteSounds ? "translate-x-0" : "translate-x-5"}`} />
+          </button>
+        </div>
+
+        {/* Ghost Mode */}
+        <div className="px-4 py-3 flex items-center justify-between gap-3 border-b border-zinc-50">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
+              <Ghost size={14} className="text-zinc-500" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-zinc-800">Ghost Mode</p>
+              <p className="text-[9px] text-zinc-400 leading-relaxed">Hide profile and block incoming calls</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsGhostMode(!isGhostMode)}
+            className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${!isGhostMode ? "bg-zinc-200" : "bg-zinc-900"}`}
+          >
+            <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${!isGhostMode ? "translate-x-0" : "translate-x-5"}`} />
+          </button>
+        </div>
+
+        {/* App Tour */}
+        <div className="px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
+              <HelpCircle size={14} className="text-zinc-500" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-zinc-800">App Walkthrough</p>
+              <p className="text-[9px] text-zinc-400 leading-relaxed">Replay the introductory tour</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.setItem("norby_start_onboarding_tour", "true");
+              localStorage.removeItem("norby_onboarding_completed");
+              router.push("/");
+            }}
+            className="px-3.5 py-1.5 rounded-xl border border-zinc-200 hover:border-zinc-300 bg-white text-zinc-700 text-[10px] font-bold transition-all active:scale-95 shadow-sm cursor-pointer"
+          >
+            Restart Tour
+          </button>
+        </div>
+      </div>
+
 
       {/* ═══════════════ PERSONAL INFO ═══════════════ */}
       <div className="bg-white mx-3 mt-3 rounded-2xl border border-zinc-100 overflow-hidden">
@@ -702,109 +819,6 @@ export default function ProfilePage() {
             className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${maskLocation ? "bg-zinc-900" : "bg-zinc-200"}`}
           >
             <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${maskLocation ? "translate-x-5" : "translate-x-0"}`} />
-          </button>
-        </div>
-      </div>
-
-      {/* ═══════════════ APP PREFERENCES ═══════════════ */}
-      <div className="bg-white mx-3 mt-3 rounded-2xl border border-zinc-100 overflow-hidden">
-        <div className="px-4 py-3 border-b border-zinc-50">
-          <h3 className="text-[10px] font-bold tracking-widest uppercase text-zinc-400">App Preferences</h3>
-        </div>
-
-        {/* Appearance */}
-        <div className="px-4 py-3 border-b border-zinc-50">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
-                {theme === "dark" ? <Moon size={14} className="text-zinc-500" /> : <Sun size={14} className="text-zinc-500" />}
-              </div>
-              <div>
-                <p className="text-xs font-semibold text-zinc-800">Appearance</p>
-                <p className="text-[9px] text-zinc-400 leading-relaxed">Light, dark, or follow your device</p>
-              </div>
-            </div>
-          </div>
-          <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-xl bg-zinc-100 p-1" role="group" aria-label="Theme">
-            {THEME_OPTIONS.map(({ key, label, icon: Icon }) => {
-              const active = theme === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTheme(key)}
-                  aria-pressed={active}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[10px] font-bold transition-colors ${active ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800"}`}
-                >
-                  <Icon size={12} />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Mute Sound Effects */}
-        <div className="px-4 py-3 flex items-center justify-between gap-3 border-b border-zinc-50">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
-              <Volume2 size={14} className="text-zinc-500" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-zinc-800">Sound Effects</p>
-              <p className="text-[9px] text-zinc-400 leading-relaxed">Play audio chimes and waves</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleToggleMuteSounds(!muteSounds)}
-            className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${muteSounds ? "bg-zinc-200" : "bg-zinc-900"}`}
-          >
-            <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${muteSounds ? "translate-x-0" : "translate-x-5"}`} />
-          </button>
-        </div>
-
-        {/* Ghost Mode */}
-        <div className="px-4 py-3 flex items-center justify-between gap-3 border-b border-zinc-50">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
-              <Ghost size={14} className="text-zinc-500" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-zinc-800">Ghost Mode</p>
-              <p className="text-[9px] text-zinc-400 leading-relaxed">Hide profile and block incoming calls</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsGhostMode(!isGhostMode)}
-            className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${!isGhostMode ? "bg-zinc-200" : "bg-zinc-900"}`}
-          >
-            <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${!isGhostMode ? "translate-x-0" : "translate-x-5"}`} />
-          </button>
-        </div>
-
-        {/* App Tour */}
-        <div className="px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-zinc-100 flex items-center justify-center shrink-0">
-              <HelpCircle size={14} className="text-zinc-500" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-zinc-800">App Walkthrough</p>
-              <p className="text-[9px] text-zinc-400 leading-relaxed">Replay the introductory tour</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              localStorage.setItem("norby_start_onboarding_tour", "true");
-              localStorage.removeItem("norby_onboarding_completed");
-              router.push("/");
-            }}
-            className="px-3.5 py-1.5 rounded-xl border border-zinc-200 hover:border-zinc-300 bg-white text-zinc-700 text-[10px] font-bold transition-all active:scale-95 shadow-sm cursor-pointer"
-          >
-            Restart Tour
           </button>
         </div>
       </div>

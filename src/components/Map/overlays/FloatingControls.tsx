@@ -3,7 +3,7 @@
 import { memo } from "react";
 import { useMapContext } from "../MapProvider";
 import { useAuth } from "@/hooks/useAuth";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/components/ui/motion-lite";
 import { Compass, Send, Bell, Mic, MicOff, Radio } from "lucide-react";
 
 function FloatingControlsInner() {
