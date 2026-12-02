@@ -1372,7 +1372,7 @@ wss.on("connection", async (ws: any) => {
 
           const nowBroadcast = Date.now();
           const lastTime = lastBroadcastTime.get(info.user_id) || 0;
-          if (nowBroadcast - lastTime >= 2000) {
+          if (nowBroadcast - lastTime >= 500) {
             lastBroadcastTime.set(info.user_id, nowBroadcast);
             await redisPub.publish(
               "norby:location_updates",
@@ -1386,7 +1386,7 @@ wss.on("connection", async (ws: any) => {
           // Local fallback — also throttle
           const nowBroadcast = Date.now();
           const lastTime = lastBroadcastTime.get(info.user_id) || 0;
-          if (nowBroadcast - lastTime >= 2000) {
+          if (nowBroadcast - lastTime >= 500) {
             lastBroadcastTime.set(info.user_id, nowBroadcast);
             broadcastLocationUpdate(info, ws);
           }

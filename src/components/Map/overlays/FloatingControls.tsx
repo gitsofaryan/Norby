@@ -1,12 +1,19 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
 import { useMapContext } from "../MapProvider";
 import { useAuth } from "@/hooks/useAuth";
 import { motion, AnimatePresence } from "@/components/ui/motion-lite";
-import { Compass, Send, Bell, Mic, MicOff, Radio } from "lucide-react";
+import { Compass, Send, Bell, Mic, MicOff, Radio, Layers, Check } from "lucide-react";
+import { MAP_STYLES, type MapStyleId } from "@/lib/map-styles";
 
-function FloatingControlsInner() {
+interface FloatingControlsProps {
+  mapStyleId: MapStyleId;
+  onMapStyleChange: (id: MapStyleId) => void;
+}
+
+function FloatingControlsInner({ mapStyleId, onMapStyleChange }: FloatingControlsProps) {
+  const [showMapStyles, setShowMapStyles] = useState(false);
   const { isSignedIn } = useAuth();
   const {
     location,
@@ -169,6 +176,66 @@ function FloatingControlsInner() {
 
       {/* Floating Action Controls (Bottom Right) */}
       <div className="pointer-events-auto absolute bottom-[calc(5.75rem+env(safe-area-inset-bottom))] right-4 z-[410] flex flex-col items-center gap-3 sm:right-5 sm:gap-4">
+        {/* Map layer switcher */}
+        <div className="relative">
+          <button
+            id="btn-map-layers"
+            onClick={() => setShowMapStyles((open) => !open)}
+            aria-label="Change map view"
+            aria-expanded={showMapStyles}
+            title="Map view"
+            className="w-10 h-10 rounded-full bg-white/95 backdrop-blur-md border border-zinc-200 shadow-[0_4px_15px_rgba(0,0,0,0.1)] flex items-center justify-center text-zinc-500 hover:text-zinc-900 transition-colors active:scale-90 cursor-pointer"
+          >
+            <Layers size={18} strokeWidth={2.5} />
+          </button>
+
+          <AnimatePresence>
+            {showMapStyles && (
+              <>
+                <div
+                  className="fixed inset-0 z-[9501] bg-transparent cursor-default pointer-events-auto"
+                  onClick={() => setShowMapStyles(false)}
+                />
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.95 }}
+                  transition={{ duration: 0.15 }}
+                  className="absolute bottom-full right-0 mb-2 w-56 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl z-[9502]"
+                >
+                  <p className="px-3.5 pt-3 pb-1.5 text-[9px] font-bold uppercase tracking-widest text-zinc-400">
+                    Map view
+                  </p>
+                  {MAP_STYLES.map((style) => {
+                    const active = style.id === mapStyleId;
+                    return (
+                      <button
+                        key={style.id}
+                        onClick={() => {
+                          onMapStyleChange(style.id);
+                          setShowMapStyles(false);
+                        }}
+                        aria-pressed={active}
+                        className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-50 ${active ? "bg-zinc-50" : ""}`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-[11px] font-bold text-zinc-900">
+                            {style.label}
+                          </span>
+                          <span className="block text-[9px] font-medium text-zinc-400">
+                            {style.hint}
+                          </span>
+                        </span>
+                        {active && <Check size={13} className="shrink-0 text-zinc-500" />}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+        </div>
+
         {/* Recenter/Compass */}
         <button
           id="btn-recenter"

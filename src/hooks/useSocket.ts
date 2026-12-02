@@ -155,6 +155,14 @@ export function useSocket({
     };
   });
 
+  /**
+   * Live-position cadence: a moving user is republished roughly once a second
+   * (2m of movement is enough), an idle one every 10s just to stay fresh.
+   */
+  const LOCATION_MIN_INTERVAL_MS = 900;
+  const LOCATION_MOVE_THRESHOLD_M = 2;
+  const LOCATION_IDLE_INTERVAL_MS = 10_000;
+
   // Track whether profile data has changed since last full send
   const profileDirtyRef = useRef(true); // Start dirty to force full initial send
   const lastSentLocationRef = useRef<{ lat: number; lng: number } | null>(null);
@@ -177,17 +185,17 @@ export function useSocket({
         111000 *
         Math.cos(vals.location.lat * (Math.PI / 180));
       const distance = Math.sqrt(dLat * dLat + dLng * dLng);
-      movedSignificantly = distance > 5; // > 5 meters
+      movedSignificantly = distance > LOCATION_MOVE_THRESHOLD_M;
     }
 
-    // Throttle unless moved > 5m or 10s elapsed
-    if (
-      !forceFull &&
-      !profileDirtyRef.current &&
-      !movedSignificantly &&
-      timeSinceLastUpdate < 10000
-    ) {
-      return;
+    // Hard floor keeps a jittery GPS fix from flooding the socket; above it,
+    // any real movement is pushed immediately (the server relays it on its own
+    // 500ms budget), while a stationary user heartbeats every 10s.
+    if (!forceFull && !profileDirtyRef.current) {
+      if (timeSinceLastUpdate < LOCATION_MIN_INTERVAL_MS) return;
+      if (!movedSignificantly && timeSinceLastUpdate < LOCATION_IDLE_INTERVAL_MS) {
+        return;
+      }
     }
 
     lastSentTimeRef.current = now;

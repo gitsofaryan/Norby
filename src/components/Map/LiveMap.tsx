@@ -17,6 +17,14 @@ import { RouteHUD } from "./overlays/RouteHUD";
 import { LocationGate } from "./overlays/LocationGate";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { getRouteColors } from "@/lib/theme-colors";
+import {
+  DEFAULT_MAP_STYLE,
+  loadMapStyle,
+  resolveMapStyle,
+  saveMapStyle,
+  type MapStyle,
+  type MapStyleId,
+} from "@/lib/map-styles";
 
 // Drawers and the composer are only needed after a tap, so they load on demand
 // instead of shipping in the map's first bundle.
@@ -263,6 +271,7 @@ function LiveMapContent() {
   }, []);
   const osmPlaces = useOSM(bounds, zoom);
 
+  const [mapStyle, setMapStyle] = useState<MapStyle>(DEFAULT_MAP_STYLE);
   const [tileStatus, setTileStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [tileLayerVersion, setTileLayerVersion] = useState(0);
   const tileErrorRef = useRef(false);
@@ -311,6 +320,16 @@ function LiveMapContent() {
     startTileLoadTimeout();
     setTileLayerVersion((version) => version + 1);
   };
+
+  // Read the saved basemap after mount so server and client markup match.
+  useEffect(() => {
+    setMapStyle(loadMapStyle());
+  }, []);
+
+  const handleMapStyleChange = useCallback((id: MapStyleId) => {
+    setMapStyle(resolveMapStyle(id));
+    saveMapStyle(id);
+  }, []);
 
   // Calculate dispersion of markers to prevent overlapping
   const dispersedMarkers = useMemo(() => {
@@ -436,9 +455,11 @@ function LiveMapContent() {
         zoomControl={false}
       >
         <TileLayer
-          key={tileLayerVersion}
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          key={`${tileLayerVersion}-${mapStyle.id}`}
+          attribution={mapStyle.attribution}
+          url={mapStyle.url}
+          subdomains={mapStyle.subdomains ?? "abc"}
+          maxZoom={mapStyle.maxZoom}
           eventHandlers={tileEventHandlers}
         />
         <MapController
@@ -527,7 +548,10 @@ function LiveMapContent() {
             className="pointer-events-none absolute inset-0 z-[400]"
           >
             <VibeFilterBar />
-            <FloatingControls />
+            <FloatingControls
+              mapStyleId={mapStyle.id}
+              onMapStyleChange={handleMapStyleChange}
+            />
             <RouteHUD />
 
             {/* Removed Empty Map Invite Prompt as requested */}
