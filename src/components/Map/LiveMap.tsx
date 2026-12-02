@@ -321,10 +321,10 @@ function LiveMapContent() {
     setTileLayerVersion((version) => version + 1);
   };
 
-  // Read the saved basemap after mount so server and client markup match.
-  useEffect(() => {
-    setMapStyle(loadMapStyle());
-  }, []);
+  // Basemap switcher disabled — always use the default (Standard).
+  // useEffect(() => {
+  //   setMapStyle(loadMapStyle());
+  // }, []);
 
   const handleMapStyleChange = useCallback((id: MapStyleId) => {
     setMapStyle(resolveMapStyle(id));

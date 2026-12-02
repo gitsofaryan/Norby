@@ -17,8 +17,8 @@ describe("map base layers", () => {
     expect(MAP_STYLES).toHaveLength(3);
     expect(MAP_STYLES.map((style) => style.id)).toEqual([
       "street",
-      "terrain",
-      "light",
+      "hot",
+      "topo",
     ]);
   });
 
@@ -41,12 +41,12 @@ describe("map base layers", () => {
   });
 
   it("persists the chosen view and restores it", () => {
-    saveMapStyle("terrain");
-    expect(localStorage.getItem(MAP_STYLE_STORAGE_KEY)).toBe("terrain");
-    expect(loadMapStyle().id).toBe("terrain");
+    saveMapStyle("hot");
+    expect(localStorage.getItem(MAP_STYLE_STORAGE_KEY)).toBe("hot");
+    expect(loadMapStyle().id).toBe("hot");
 
-    saveMapStyle("light");
-    expect(loadMapStyle().id).toBe("light");
+    saveMapStyle("topo");
+    expect(loadMapStyle().id).toBe("topo");
   });
 
   it("survives storage being unavailable", () => {
