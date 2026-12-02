@@ -150,6 +150,13 @@ html, body {
   .dark :where(.border-zinc-200) { border-color: var(--border); }
   .dark :where(.border-zinc-100) { border-color: var(--border-soft); }
   .dark :where(.border-zinc-50) { border-color: var(--border-soft); }
+  /* Pure-white rings and hairlines (avatar ring, glass buttons) glow on a dark
+     surface, so they become a quiet light hairline instead. */
+  .dark :where(.border-white) { border-color: var(--border); }
+  .dark :where(.border-white\/5) { border-color: rgb(255 255 255 / 0.06); }
+  .dark :where(.border-white\/10) { border-color: rgb(255 255 255 / 0.12); }
+  .dark :where(.border-white\/20) { border-color: rgb(255 255 255 / 0.16); }
+  .dark :where(.border-white\/30) { border-color: rgb(255 255 255 / 0.2); }
   .dark :where(.border-zinc-300) { border-color: #52525b; }
   .dark :where(.border-zinc-900) { border-color: #fafafa; }
   .dark :where(.border-zinc-200\/60) { border-color: rgb(63 63 70 / 0.6); }

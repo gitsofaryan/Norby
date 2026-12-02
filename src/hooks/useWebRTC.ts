@@ -73,6 +73,8 @@ export function useWebRTC({
   const [isLocalMicMuted, setIsLocalMicMuted] = useState(false);
 
   const localStreamRef = useRef<MediaStream | null>(null);
+  // Host of the space this client joined, so a host disconnect can end it.
+  const spaceHostIdRef = useRef<string | null>(null);
   const peerConnectionsRef = useRef<Record<string, RTCPeerConnection>>({});
   // ICE candidates that arrive before their peer connection exists or before
   // its remote description is set. Dropping them was a main cause of calls
@@ -313,6 +315,36 @@ export function useWebRTC({
     }
   };
 
+  /**
+   * Host action: tell everyone in the space it is over before tearing down.
+   * Without this an approved speaker keeps `is_broadcasting_audio` (and their
+   * mic) on after the host leaves, so the red speaking ripple never clears.
+   */
+  const endSpace = () => {
+    const participants = new Set<string>();
+    activeListeners.forEach((l) => participants.add(l.user_id));
+    activeSpeakers.forEach((s) => participants.add(s.user_id));
+    speakRequests.forEach((r) => participants.add(r.user_id));
+    participants.forEach((id) => sendRtcOffer(id, { type: "space_ended" }));
+    stopBroadcast();
+  };
+
+  /**
+   * The space host vanished (closed the tab or lost connection): anyone still
+   * in that space drops speaker state, so no stale ripple or live mic remains.
+   */
+  const handleRemoteDisconnect = (userId: string) => {
+    if (spaceHostIdRef.current !== userId) return;
+    spaceHostIdRef.current = null;
+    setMySpeakStatus("listener");
+    setIsMutedByHost(false);
+    setIsLocalMicMuted(false);
+    stopBroadcast();
+    setActiveSpeakers([]);
+    setActiveListeners([]);
+    setSpeakRequests([]);
+  };
+
   const startListening = async (targetUserId: string) => {
     if (peerConnectionsRef.current[targetUserId]) return;
     
@@ -350,6 +382,7 @@ export function useWebRTC({
 
   // Space Actions
   const requestToSpeak = (hostUserId: string) => {
+    spaceHostIdRef.current = hostUserId;
     setMySpeakStatus("requesting");
     sendRtcOffer(hostUserId, {
       type: "speak_request",
@@ -423,6 +456,7 @@ export function useWebRTC({
   };
 
   const leaveSpace = (hostUserId: string) => {
+    spaceHostIdRef.current = null;
     setMySpeakStatus("listener");
     setIsMutedByHost(false);
     setIsLocalMicMuted(false);
@@ -465,6 +499,21 @@ export function useWebRTC({
 
     if (offer.type === "space_listener_leave") {
       handlePeerDisconnect(sender_id);
+      return;
+    }
+
+    if (offer.type === "space_ended") {
+      // The host closed the space. Clear local speaker state so the microphone
+      // is released and the map ripple stops for listeners and speakers alike.
+      spaceHostIdRef.current = null;
+      setMySpeakStatus("listener");
+      setIsMutedByHost(false);
+      setIsLocalMicMuted(false);
+      stopBroadcast();
+      stopListening(sender_id);
+      setActiveSpeakers([]);
+      setActiveListeners([]);
+      setSpeakRequests([]);
       return;
     }
 
@@ -660,6 +709,8 @@ export function useWebRTC({
     isSpaceHost,
     startBroadcast,
     stopBroadcast,
+    endSpace,
+    handleRemoteDisconnect,
     startListening,
     stopListening,
     incomingStreams,

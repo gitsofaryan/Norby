@@ -114,6 +114,7 @@ interface MapContextType {
   isSpaceHost: boolean;
   startBroadcast: (isHost?: boolean) => void;
   stopBroadcast: () => void;
+  endSpace: () => void;
   startListening: (targetUserId: string) => void;
   stopListening: (targetUserId: string) => void;
   incomingStreams: Record<string, MediaStream>;
@@ -670,6 +671,9 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
       ]);
     },
     onUserDisconnected: (msg) => {
+      // A host who closes the tab never sends `space_ended`, so end the local
+      // space here too; otherwise the mic and the red speaking ripple stick.
+      webRTC.handleRemoteDisconnect(msg.user_id);
       setActiveUsers((prev) => prev.filter((u) => u.user_id !== msg.user_id));
     },
     onChatRequestReceived: (msg) => {
@@ -1094,6 +1098,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     isSpaceHost: webRTC.isSpaceHost,
     startBroadcast: webRTC.startBroadcast,
     stopBroadcast: webRTC.stopBroadcast,
+    endSpace: webRTC.endSpace,
     startListening: webRTC.startListening,
     stopListening: webRTC.stopListening,
     incomingStreams: webRTC.incomingStreams,
@@ -1230,6 +1235,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
     hangUp,
     webRTC.startBroadcast,
     webRTC.stopBroadcast,
+    webRTC.endSpace,
     webRTC.startListening,
     webRTC.stopListening,
     setIsSpeakerMuted,

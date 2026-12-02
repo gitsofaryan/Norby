@@ -10,7 +10,7 @@ export function SpaceDrawer() {
   const {
     isBroadcastingAudio,
     isSpaceHost,
-    stopBroadcast,
+    endSpace,
     
     speakRequests,
     activeSpeakers,
@@ -195,7 +195,7 @@ export function SpaceDrawer() {
                 {/* End Broadcast Action Button */}
                 <button
                   onClick={() => {
-                    stopBroadcast();
+                    endSpace();
                     setShowSpaceDrawer(false);
                   }}
                   className="w-full py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-[0.98] cursor-pointer shadow-sm"

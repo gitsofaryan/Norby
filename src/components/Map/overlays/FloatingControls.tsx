@@ -22,7 +22,7 @@ function FloatingControlsInner() {
     isBroadcastingAudio,
     isSpaceHost,
     startBroadcast,
-    stopBroadcast,
+    endSpace,
     showSpaceDrawer,
     setShowSpaceDrawer,
   } = useMapContext();
@@ -123,7 +123,7 @@ function FloatingControlsInner() {
             id="btn-mic"
             onClick={() => {
               if (isBroadcastingAudio && isSpaceHost) {
-                stopBroadcast();
+                endSpace();
                 setShowSpaceDrawer(false);
               } else {
                 startBroadcast(true);
