@@ -218,7 +218,11 @@ describe('WebSocket Server Integration', () => {
   it('blocks waves and direct messages in both directions after a block', async () => {
     const blocker = await open('blocker');
     const blocked = await open('blocked-user');
-    await register(blocker, { id: 'blocker', blockedUsers: ['blocked-user'] });
+    await register(blocker, { id: 'blocker' });
+    blocker.send(
+      JSON.stringify({ type: 'sync_blocks', blockedUsers: ['blocked-user'] }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await register(blocked, { id: 'blocked-user' });
 
     const waveError = waitFor(blocker, (msg) => msg.type === 'error');

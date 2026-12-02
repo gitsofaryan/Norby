@@ -16,7 +16,7 @@ export type BlockRedis = {
   sRem(key: string, members: string | string[]): Promise<number>;
   sMembers(key: string): Promise<string[]>;
   sUnion(keys: string[]): Promise<string[]>;
-  sIsMember(key: string, member: string): Promise<boolean>;
+  sIsMember(key: string, member: string): Promise<number>;
 };
 
 export function outgoingBlockKey(userId: string): string {
@@ -63,7 +63,7 @@ export class BlockStore {
         client.sIsMember(outgoingBlockKey(a), b),
         client.sIsMember(outgoingBlockKey(b), a),
       ]);
-      return aBlocksB || bBlocksA;
+      return aBlocksB > 0 || bBlocksA > 0;
     } catch {
       return this.localBlocked(a, b);
     }
