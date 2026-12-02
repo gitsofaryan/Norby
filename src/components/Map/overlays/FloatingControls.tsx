@@ -5,14 +5,8 @@ import { useMapContext } from "../MapProvider";
 import { useAuth } from "@/hooks/useAuth";
 import { motion, AnimatePresence } from "@/components/ui/motion-lite";
 import { Compass, Send, Bell, Mic, MicOff, Radio } from "lucide-react";
-import { type MapStyleId } from "@/lib/map-styles";
 
-interface FloatingControlsProps {
-  mapStyleId: MapStyleId;
-  onMapStyleChange: (id: MapStyleId) => void;
-}
-
-function FloatingControlsInner({ mapStyleId, onMapStyleChange }: FloatingControlsProps) {
+function FloatingControlsInner() {
   const { isSignedIn } = useAuth();
   const {
     location,
@@ -175,8 +169,6 @@ function FloatingControlsInner({ mapStyleId, onMapStyleChange }: FloatingControl
 
       {/* Floating Action Controls (Bottom Right) */}
       <div className="pointer-events-auto absolute bottom-[calc(5.75rem+env(safe-area-inset-bottom))] right-4 z-[410] flex flex-col items-center gap-3 sm:right-5 sm:gap-4">
-        {/* Map layer switcher (disabled — default Standard) */}
-
         {/* Recenter/Compass */}
         <button
           id="btn-recenter"

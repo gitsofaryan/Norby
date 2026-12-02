@@ -19,11 +19,7 @@ import { useTheme } from "@/components/providers/ThemeProvider";
 import { getRouteColors } from "@/lib/theme-colors";
 import {
   DEFAULT_MAP_STYLE,
-  loadMapStyle,
-  resolveMapStyle,
-  saveMapStyle,
   type MapStyle,
-  type MapStyleId,
 } from "@/lib/map-styles";
 
 // Drawers and the composer are only needed after a tap, so they load on demand
@@ -326,10 +322,11 @@ function LiveMapContent() {
   //   setMapStyle(loadMapStyle());
   // }, []);
 
-  const handleMapStyleChange = useCallback((id: MapStyleId) => {
-    setMapStyle(resolveMapStyle(id));
-    saveMapStyle(id);
-  }, []);
+  // Map view switching disabled — always Standard.
+  // const handleMapStyleChange = useCallback((id: MapStyleId) => {
+  //   setMapStyle(resolveMapStyle(id));
+  //   saveMapStyle(id);
+  // }, []);
 
   // Calculate dispersion of markers to prevent overlapping
   const dispersedMarkers = useMemo(() => {
@@ -548,10 +545,7 @@ function LiveMapContent() {
             className="pointer-events-none absolute inset-0 z-[400]"
           >
             <VibeFilterBar />
-            <FloatingControls
-              mapStyleId={mapStyle.id}
-              onMapStyleChange={handleMapStyleChange}
-            />
+            <FloatingControls />
             <RouteHUD />
 
             {/* Removed Empty Map Invite Prompt as requested */}
