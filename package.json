@@ -11,6 +11,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:load": "vitest run tests/integration/scalability.test.ts",
+    "probe:latency": "tsx scripts/probe-latency.ts",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {

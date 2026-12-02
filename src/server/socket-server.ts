@@ -5,6 +5,7 @@ import { z } from "zod";
 import * as client from "prom-client";
 import crypto from "crypto";
 import { verifyWsTicket } from "../lib/ws-auth";
+import { LocationIndex, shouldRelayLocation } from "./location-fanout";
 import {
   clampRange,
   filterHotspotsForViewer,
@@ -433,6 +434,8 @@ const IncomingMessageSchema = z.discriminatedUnion("type", [
 
 // ── In-Memory Fallback State (used if Redis is inactive/not configured) ──────
 const clientsLocal = new Map<WebSocket, ClientInfo>();
+/** Geo cell index for location fan-out; see ./location-fanout.ts. */
+const locationIndex = new LocationIndex<WebSocket>();
 const hotspotsLocal = new Map<string, Hotspot>();
 const lastBroadcastTime = new Map<string, number>(); // userId -> timestamp for throttle
 const lastSyncTime = new Map<WebSocket, number>(); // ws -> timestamp for sync throttle
@@ -964,53 +967,27 @@ async function sendSync(ws: WebSocket) {
 function broadcastLocationUpdate(data: ClientInfo, senderWs?: WebSocket) {
   if (data.isGhostMode) return; // BUG-09: Do not broadcast location of ghost mode users
 
-  wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      if (senderWs && client === senderWs) return;
-
-      const recipientInfo = clientsLocal.get(client);
-      if (recipientInfo) {
-        if (recipientInfo.user_id === data.user_id) return;
-
-        const iBlockedU = (data.blockedUsers || []).includes(
-          recipientInfo.user_id,
-        );
-        const uBlockedMe = (recipientInfo.blockedUsers || []).includes(
-          data.user_id,
-        );
-        if (iBlockedU || uBlockedMe) return;
-
-        // If recipient has no valid coordinates yet, don't leak other locations to them
-        if (
-          recipientInfo.lat === 0 ||
-          recipientInfo.lng === 0 ||
-          !recipientInfo.lat ||
-          !recipientInfo.lng
-        ) {
-          return;
-        }
-
-        const maxRange = clampRange(recipientInfo.radarRange);
-        if (
-          !withinKm(
-            recipientInfo.lat,
-            recipientInfo.lng,
-            data.lat,
-            data.lng,
-            maxRange,
-          )
-        ) {
-          return;
-        }
-      }
-      client.send(
-        JSON.stringify({
-          type: "location_update",
-          data: toPublicUser(data),
-        }),
-      );
-    }
+  // Geo-scoped fan-out: only sockets in the cells covering the sender's
+  // neighbourhood are even considered. Sockets that have not reported a
+  // position are not in the index, so a sender without coordinates (or a map
+  // with no indexed peers) keeps the old full scan instead of dropping the
+  // update for everyone.
+  const nearby = locationIndex.nearby(data.lat, data.lng);
+  const candidates: Iterable<WebSocket> = nearby ?? wss.clients;
+  const message = JSON.stringify({
+    type: "location_update",
+    data: toPublicUser(data),
   });
+
+  for (const client of candidates) {
+    if (client.readyState !== WebSocket.OPEN) continue;
+    if (senderWs && client === senderWs) continue;
+
+    const recipientInfo = clientsLocal.get(client);
+    if (recipientInfo && !shouldRelayLocation(data, recipientInfo)) continue;
+
+    client.send(message);
+  }
 }
 
 // ── Connection Handler ───────────────────────────────────────────────────────
@@ -1247,6 +1224,7 @@ wss.on("connection", async (ws: any) => {
         };
 
         clientsLocal.set(ws, info);
+        locationIndex.index(ws, info.lat, info.lng);
 
         // Keep the server's own copy of the block list so decisions do not
         // depend on the payload of a later message.
@@ -2354,6 +2332,7 @@ wss.on("connection", async (ws: any) => {
         socket_id: ws.socketId,
       });
       clientsLocal.delete(ws);
+      locationIndex.remove(ws);
       lastBroadcastTime.delete(info.user_id);
 
       // Schedule session cleanup after a grace period of 15 seconds.
