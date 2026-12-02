@@ -121,6 +121,36 @@ describe('WebSocket Server Integration', () => {
     expect((await error).message).toContain('Invalid session token');
   });
 
+  it('rejects a ticket signed with a mismatched secret', async () => {
+    const ws = await connect();
+    openClients.push(ws);
+
+    const error = waitFor(ws, (msg) => msg.type === 'auth_error');
+    ws.send(
+      JSON.stringify({
+        type: 'auth',
+        token: signWsTicket({ sub: 'mismatch-user' }, { secret: 'other-secret' }),
+      }),
+    );
+    expect((await error).message).toContain('Invalid session token');
+  });
+
+  it('rejects a replayed ticket', async () => {
+    const ticket = signWsTicket({ sub: 'replay-user', name: 'replay-user' });
+
+    const first = await connect();
+    openClients.push(first);
+    const accepted = waitFor(first, (msg) => msg.type === 'auth_ok');
+    first.send(JSON.stringify({ type: 'auth', token: ticket }));
+    await accepted;
+
+    const second = await connect();
+    openClients.push(second);
+    const rejected = waitFor(second, (msg) => msg.type === 'auth_error');
+    second.send(JSON.stringify({ type: 'auth', token: ticket }));
+    expect((await rejected).message).toContain('already used');
+  });
+
   it('rejects malformed messages with a validation failure', async () => {
     const ws = await open('malformed-user');
     const error = waitFor(ws, (msg) => msg.type === 'error');

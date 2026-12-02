@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { loadPuter } from "@/lib/puter";
+import { loadPuter, PUTER_TOKEN_KEYS } from "@/lib/puter";
 
 declare global {
   interface Window {
@@ -82,8 +82,6 @@ export function getAvatarUrl(seed: string): string {
  * cookie). Reading it synchronously distinguishes a signed-out visitor from an
  * unknown one without downloading the SDK.
  */
-const PUTER_TOKEN_KEYS = ["puter.auth.token", "puter.auth.token.v2"];
-
 function hasStoredPuterSession(): boolean {
   if (typeof window === "undefined") return true;
   try {

@@ -16,6 +16,13 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 const DEV_SECRET = "norby-insecure-dev-secret-set-NORBY_AUTH_SECRET";
 
+/**
+ * A short shared secret is brute-forceable, so it is treated the same as a
+ * missing one. 32 characters is the shortest value that can carry 128 bits of
+ * entropy when generated randomly (for example with `openssl rand -hex 32`).
+ */
+export const MIN_AUTH_SECRET_LENGTH = 32;
+
 export const WS_TICKET_TTL_SECONDS = 120;
 
 export type WsTicketPayload = {
@@ -33,22 +40,64 @@ export type WsTicketPayload = {
 
 export type VerifyResult =
   | { ok: true; payload: WsTicketPayload }
-  | { ok: false; reason: "malformed" | "bad_signature" | "expired" };
+  | {
+      ok: false;
+      reason: "malformed" | "bad_signature" | "expired" | "misconfigured";
+    };
 
-let warnedAboutSecret = false;
+/**
+ * Raised when a ticket would have to be signed without a real secret. The
+ * ticket endpoint turns this into a 503 instead of signing with a value that is
+ * published in this file: a public default key lets anyone forge a ticket for
+ * any user, and it silently produces `bad_signature` when only one of the two
+ * services has the secret set.
+ */
+export class AuthConfigurationError extends Error {
+  constructor(
+    message = `NORBY_AUTH_SECRET must be at least ${MIN_AUTH_SECRET_LENGTH} characters`,
+  ) {
+    super(message);
+    this.name = "AuthConfigurationError";
+  }
+}
+
+/** Whether tickets can be signed/verified with a real, sufficiently strong secret. */
+export function isAuthConfigured(): boolean {
+  const secret = process.env.NORBY_AUTH_SECRET;
+  return typeof secret === "string" && secret.length >= MIN_AUTH_SECRET_LENGTH;
+}
 
 export function getAuthSecret(): string {
   const secret = process.env.NORBY_AUTH_SECRET;
-  if (secret) return secret;
+  if (secret) {
+    if (secret.length < MIN_AUTH_SECRET_LENGTH) {
+      throw new AuthConfigurationError(
+        `NORBY_AUTH_SECRET is too short; use at least ${MIN_AUTH_SECRET_LENGTH} characters`,
+      );
+    }
+    return secret;
+  }
 
-  if (process.env.NODE_ENV === "production" && !warnedAboutSecret) {
-    warnedAboutSecret = true;
-    console.error(
-      "[norby] NORBY_AUTH_SECRET is not set: WebSocket tickets are signed with the public development secret. Set it in the web and socket processes.",
+  // Development and tests keep the documented fallback; production fails closed
+  // so a missing/rotated secret shows up as a clear 503 on the web side and a
+  // `misconfigured` rejection on the socket side, never as a silent mismatch.
+  if (process.env.NODE_ENV === "production") {
+    throw new AuthConfigurationError(
+      `NORBY_AUTH_SECRET is not configured; set a random value of at least ${MIN_AUTH_SECRET_LENGTH} characters`,
     );
   }
 
   return DEV_SECRET;
+}
+
+/**
+ * Startup assertion for the standalone socket server. Development keeps the
+ * fallback so `npm run dev` works without extra setup, but a production process
+ * must never start with a missing or weak signing key.
+ */
+export function assertAuthConfigured(): void {
+  if (process.env.NODE_ENV !== "production") return;
+  getAuthSecret();
 }
 
 function base64url(input: Buffer | string): string {
@@ -76,6 +125,15 @@ export function isValidUserId(value: unknown): value is string {
     value.length <= 64 &&
     /^[A-Za-z0-9_.:@-]+$/.test(value)
   );
+}
+
+/**
+ * Guest ids minted by the map for signed-out visitors (`anon_ab12cd34`). They
+ * are the only identity a ticket may be issued for without a verified session,
+ * so a ticket can never be minted for a registered account's id.
+ */
+export function isGuestUserId(value: unknown): value is string {
+  return typeof value === "string" && /^anon_[a-z0-9]{6,32}$/.test(value);
 }
 
 export function signWsTicket(
@@ -108,7 +166,17 @@ export function verifyWsTicket(
     return { ok: false, reason: "malformed" };
   }
 
-  const expected = signature(body, options.secret ?? getAuthSecret());
+  let secret: string;
+  try {
+    secret = options.secret ?? getAuthSecret();
+  } catch (error) {
+    if (error instanceof AuthConfigurationError) {
+      return { ok: false, reason: "misconfigured" };
+    }
+    throw error;
+  }
+
+  const expected = signature(body, secret);
   const providedBuffer = Buffer.from(provided);
   const expectedBuffer = Buffer.from(expected);
   if (

@@ -10,6 +10,32 @@ export const MAX_RADAR_KM = 50;
 export const DEFAULT_RADAR_KM = 15;
 
 /**
+ * Server-side location masking grid. 0.0045° of latitude is ~500 m, so every
+ * coordinate the server stores or sends is snapped to a stable ~500 m cell
+ * centre. Rounding (rather than truncating) keeps the pin near the real point
+ * while making the exact house/apartment coordinate unrecoverable.
+ */
+export const PRIVACY_GRID_DEGREES = 0.0045;
+
+export function snapToPrivacyCell(
+  lat: number,
+  lng: number,
+): { lat: number; lng: number } {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    (lat === 0 && lng === 0)
+  ) {
+    return { lat, lng };
+  }
+
+  const snap = (value: number) =>
+    Math.round(value / PRIVACY_GRID_DEGREES) * PRIVACY_GRID_DEGREES;
+
+  return { lat: snap(lat), lng: snap(lng) };
+}
+
+/**
  * A pair of points further apart than this can never share a radar view,
  * because no supported radar range exceeds 50 km. One degree of latitude is
  * ~111 km, so this cheap bounding-box check is always safe as a prefilter.

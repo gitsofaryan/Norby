@@ -1,10 +1,17 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AuthConfigurationError,
+  isAuthConfigured,
+  isGuestUserId,
   isValidUserId,
   signWsTicket,
   verifyWsTicket,
 } from "../../src/lib/ws-auth";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const options = { secret: "test-secret" };
 
@@ -58,5 +65,40 @@ describe("WebSocket session tickets", () => {
     expect(isValidUserId("")).toBe(false);
     expect(isValidUserId("bad id with spaces")).toBe(false);
     expect(isValidUserId({})).toBe(false);
+  });
+
+  it("only treats the app's anon ids as guest identities", () => {
+    expect(isGuestUserId("anon_ab12cd34")).toBe(true);
+    expect(isGuestUserId("anon_")).toBe(false);
+    expect(isGuestUserId("anon_ab12")).toBe(false);
+    expect(isGuestUserId("anon_AB12CD34")).toBe(false);
+    expect(isGuestUserId("user_123")).toBe(false);
+    expect(isGuestUserId("anon_ab12cd34;drop")).toBe(false);
+    expect(isGuestUserId(null)).toBe(false);
+  });
+
+  it("fails closed in production without a configured secret", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NORBY_AUTH_SECRET", "");
+
+    expect(isAuthConfigured()).toBe(false);
+    // Never sign with the public development secret in production: a stale
+    // config would otherwise be forgeable instead of visibly broken.
+    expect(() => signWsTicket({ sub: "user_123" })).toThrow(
+      AuthConfigurationError,
+    );
+    expect(verifyWsTicket("body.signature")).toEqual({
+      ok: false,
+      reason: "misconfigured",
+    });
+  });
+
+  it("keeps the development fallback outside production", () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("NORBY_AUTH_SECRET", "");
+
+    expect(isAuthConfigured()).toBe(false);
+    const token = signWsTicket({ sub: "user_123" });
+    expect(verifyWsTicket(token).ok).toBe(true);
   });
 });

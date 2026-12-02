@@ -1,6 +1,11 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { backoffDelay, shouldRetryAfterAuthFailure } from "@/lib/socket-reconnect";
+import { getPuterSessionToken, refreshPuterSession } from "@/lib/puter";
+
+/** How long a socket may stay open without the server accepting its ticket. */
+const SOCKET_AUTH_TIMEOUT_MS = 10_000;
 
 interface UseSocketProps {
   userId: string;
@@ -287,138 +292,232 @@ export function useSocket({
     let mounted = true;
     let ws: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let authTimer: ReturnType<typeof setTimeout> | null = null;
     let retryCount = 0;
+    let authFailures = 0;
+    let stopped = false;
+    let closedByAuth = false;
 
-    const connect = () => {
-      if (!mounted) return;
+    const resolveSocketUrl = (): string => {
+      const configured = process.env.NEXT_PUBLIC_WS_URL;
+      if (configured) return configured;
+
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      if (
+        window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1"
+      ) {
+        return `ws://localhost:3001`;
+      }
+
+      // Auto-map dev server port 3000 to socket server port 3001 when accessed on LAN IP
+      const host = window.location.host;
+      const portIndex = host.indexOf(":");
+      if (portIndex !== -1) {
+        return `${proto}//${host.substring(0, portIndex)}:3001`;
+      }
+      return `${proto}//${host}`;
+    };
+    const wsUrl = resolveSocketUrl();
+    /**
+     * Asks our own origin for a fresh, single-use ticket, presenting the Puter
+     * session when there is one. The server derives the identity from that
+     * session, so the ticket always names the person this browser is signed in
+     * as. A 401/403 means the session is the problem, not the network.
+     */
+    async function requestTicket(): Promise<string | null> {
+      const token = getPuterSessionToken();
+      const response = await fetch("/api/ws-ticket", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          userId: latestValuesRef.current.userId,
+          username: latestValuesRef.current.handle,
+        }),
+      });
+      if (response.status === 401 || response.status === 403) return null;
+      if (!response.ok) {
+        throw new Error(`Ticket request failed: ${response.status}`);
+      }
+      const data = await response.json();
+      return typeof data?.ticket === "string" ? data.ticket : null;
+    }
+
+    /**
+     * The socket is only usable after `auth_ok`, so registration and every
+     * queued message wait for it. Sending first just earns "Authentication
+     * required" errors and a second registration.
+     */
+    function flushAfterAuth(socket: WebSocket) {
+      profileDirtyRef.current = true;
+      sendLocationUpdate(true);
+      socket.send(
+        JSON.stringify({ type: "request_chats", user_id: userId }),
+      );
+
+      if (outgoingQueueRef.current.length > 0) {
+        console.log(
+          `[norby] Socket opened. Flushing ${outgoingQueueRef.current.length} queued outgoing messages...`,
+        );
+        outgoingQueueRef.current.forEach((data) => {
+          if (
+            data.type === "location_update" ||
+            data.type === "request_chats" ||
+            data.type === "request_sync"
+          )
+            return;
+          socket.send(JSON.stringify(data));
+        });
+        outgoingQueueRef.current = [];
+      }
+
+      if (offlineMessagesRef.current.length > 0) {
+        console.log(
+          `[norby] Offline outbox has ${offlineMessagesRef.current.length} messages. Flushing...`,
+        );
+        offlineMessagesRef.current.forEach((item) => {
+          socket.send(
+            JSON.stringify({
+              type: "send_message",
+              roomId: item.roomId,
+              text: item.msg.text,
+              sender_id: item.msg.sender_id,
+              sender_username: item.msg.sender_username,
+              sender_avatar: item.msg.sender_avatar,
+            }),
+          );
+        });
+        setOfflineMessages([]);
+      }
+    }
+
+    /**
+     * Exponential backoff with jitter. Authentication failures get their own,
+     * much smaller budget: a stale ticket is not fixed by waiting, so after
+     * refreshing the session twice the client stops instead of looping.
+     */
+    function scheduleRetry(authFailure: boolean) {
+      if (!mounted || stopped) return;
+      if (retryTimer) clearTimeout(retryTimer);
+
+      if (authFailure) {
+        authFailures += 1;
+        if (!shouldRetryAfterAuthFailure(authFailures)) {
+          stopped = true;
+          setConnectionFailed(true);
+          console.warn(
+            "[norby] Socket authentication failed. Not reconnecting until the session changes.",
+          );
+          return;
+        }
+        console.warn(
+          "[norby] Socket authentication failed. Refreshing the session, then retrying.",
+        );
+      }
+
+      const delay = backoffDelay(retryCount);
+      retryCount += 1;
+      setConnectionState("reconnecting");
+      console.log(
+        `[norby] Socket reconnecting in ${delay}ms (attempt ${retryCount})`,
+      );
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void connect();
+      }, delay);
+    }
+
+    async function connect() {
+      if (!mounted || stopped) return;
+      // Never stack sockets: a second CONNECTING/OPEN socket would register the
+      // same user twice and both would receive traffic.
+      if (
+        ws &&
+        (ws.readyState === WebSocket.OPEN ||
+          ws.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
 
       setConnectionState(retryCount > 0 ? "reconnecting" : "connecting");
 
-      let wsUrl = process.env.NEXT_PUBLIC_WS_URL;
-      if (!wsUrl) {
-        const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-        if (
-          window.location.hostname === "localhost" ||
-          window.location.hostname === "127.0.0.1"
-        ) {
-          wsUrl = `ws://localhost:3001`;
-        } else {
-          // Auto-map dev server port 3000 to socket server port 3001 when accessed on LAN IP
-          const host = window.location.host;
-          const portIndex = host.indexOf(":");
-          if (portIndex !== -1) {
-            const domain = host.substring(0, portIndex);
-            wsUrl = `${proto}//${domain}:3001`;
-          } else {
-            wsUrl = `${proto}//${host}`;
+      let ticket: string | null = null;
+      try {
+        ticket = await requestTicket();
+      } catch (error) {
+        console.error("[norby] Could not obtain a session ticket:", error);
+      }
+
+      if (!mounted || stopped) return;
+
+      if (!ticket) {
+        // Refresh the Puter session once and ask for a brand new ticket. A
+        // socket is never opened with a ticket that was not issued.
+        const refreshed = await refreshPuterSession();
+        if (refreshed && mounted && !stopped) {
+          try {
+            ticket = await requestTicket();
+          } catch (error) {
+            console.error("[norby] Could not obtain a session ticket:", error);
           }
         }
+      }
+
+      if (!mounted || stopped) return;
+
+      if (!ticket) {
+        scheduleRetry(true);
+        return;
       }
 
       console.log(
         `[norby] Connecting to WebSocket: ${wsUrl} (Retry count: ${retryCount})`,
       );
-      ws = new WebSocket(wsUrl);
-      socketRef.current = ws;
+      const socket = new WebSocket(wsUrl);
+      ws = socket;
+      socketRef.current = socket;
+      closedByAuth = false;
+      let authenticated = false;
 
-      ws.onopen = async () => {
+      socket.onopen = () => {
         if (!mounted) return;
-        setConnectionState("connected");
-        setConnectionFailed(false);
-        retryCount = 0;
-
-        const activeWs = ws;
-        if (!activeWs) return;
-
-        // The socket authenticates before sending anything else. The server
-        // derives the acting user from this ticket and rejects frames that
-        // name a different person.
-        try {
-          const ticketResponse = await fetch("/api/ws-ticket", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              userId: latestValuesRef.current.userId,
-              username: latestValuesRef.current.handle,
-            }),
-          });
-          if (!ticketResponse.ok) {
-            throw new Error(`Ticket request failed: ${ticketResponse.status}`);
-          }
-          const { ticket } = await ticketResponse.json();
-          if (!mounted || activeWs.readyState !== WebSocket.OPEN) return;
-          activeWs.send(JSON.stringify({ type: "auth", token: ticket }));
-        } catch (error) {
-          console.error("[norby] Could not obtain a session ticket:", error);
-          setConnectionFailed(true);
-          activeWs.close();
-          return;
-        }
-
-        setSocketReady(true);
-
-        // Every new socket is a new server-side session, so always register with
-        // the full profile. A throttled/lightweight first message left
-        // reconnected users stuck at 0,0 (invisible and seeing nobody).
-        profileDirtyRef.current = true;
-        sendLocationUpdate(true);
-        activeWs.send(
-          JSON.stringify({ type: "request_chats", user_id: userId }),
-        );
-
-        if (activeWs) {
-          // Flush general queued messages (BUG-04)
-          if (outgoingQueueRef.current.length > 0) {
-            console.log(
-              `[norby] Socket opened. Flushing ${outgoingQueueRef.current.length} queued outgoing messages...`,
-            );
-            outgoingQueueRef.current.forEach((data) => {
-              if (
-                data.type === "location_update" ||
-                data.type === "request_chats" ||
-                data.type === "request_sync"
-              )
-                return;
-              activeWs.send(JSON.stringify(data));
-            });
-            outgoingQueueRef.current = [];
-          }
-
-          // Flush offline messages
-          if (offlineMessagesRef.current.length > 0) {
-            console.log(
-              `[norby] Offline outbox has ${offlineMessagesRef.current.length} messages. Flushing...`,
-            );
-            offlineMessagesRef.current.forEach((item) => {
-              activeWs.send(
-                JSON.stringify({
-                  type: "send_message",
-                  roomId: item.roomId,
-                  text: item.msg.text,
-                  sender_id: item.msg.sender_id,
-                  sender_username: item.msg.sender_username,
-                  sender_avatar: item.msg.sender_avatar,
-                }),
-              );
-            });
-            setOfflineMessages([]);
-          }
-        }
+        socket.send(JSON.stringify({ type: "auth", token: ticket }));
+        authTimer = setTimeout(() => {
+          authTimer = null;
+          if (!mounted || authenticated) return;
+          console.warn("[norby] Socket did not authenticate in time.");
+          closedByAuth = true;
+          socket.close(4001, "Auth timeout");
+        }, SOCKET_AUTH_TIMEOUT_MS);
       };
 
-      ws.onmessage = (ev) => {
+      socket.onmessage = (ev) => {
         if (!mounted) return;
         try {
           const msg = JSON.parse(ev.data);
 
           switch (msg.type) {
             case "auth_ok":
+              authenticated = true;
+              if (authTimer) {
+                clearTimeout(authTimer);
+                authTimer = null;
+              }
+              authFailures = 0;
+              retryCount = 0;
               setConnectionFailed(false);
+              setConnectionState("connected");
+              setSocketReady(true);
+              flushAfterAuth(socket);
               break;
             case "auth_error":
               console.warn("[norby] Socket auth failed:", msg.message);
               setConnectionFailed(true);
-              ws?.close();
+              closedByAuth = true;
+              socket.close();
               break;
             case "sync":
               callbacksRef.current.onSync(msg);
@@ -494,32 +593,32 @@ export function useSocket({
         }
       };
 
-      ws.onerror = () => {
+      socket.onerror = () => {
         console.warn(`[norby] WebSocket connection error on URL: ${wsUrl}`);
       };
 
-      ws.onclose = () => {
+      socket.onclose = (event) => {
+        if (authTimer) {
+          clearTimeout(authTimer);
+          authTimer = null;
+        }
+        if (socketRef.current === socket) socketRef.current = null;
+        if (ws === socket) ws = null;
         if (!mounted) return;
+
         setSocketReady(false);
         setConnectionState("disconnected");
-        socketRef.current = null;
 
-        // Exponential backoff reconnect with jitter
-        const delay =
-          Math.min(10000, Math.pow(2, retryCount) * 1000) +
-          (Math.random() - 0.5) * 1000;
-        console.log(
-          `[norby] Socket closed. Reconnecting in ${Math.round(delay)}ms...`,
-        );
-        retryCount++;
-        if (retryCount >= 3) {
-          setConnectionFailed(true);
-        }
-        retryTimer = setTimeout(connect, Math.max(1000, delay));
+        // 1008: the server rejected the ticket; 4001: we closed an unauthenticated
+        // socket ourselves. Neither is fixed by an ordinary reconnect.
+        const authFailure =
+          closedByAuth || event.code === 1008 || event.code === 4001;
+        closedByAuth = false;
+        scheduleRetry(authFailure);
       };
-    };
+    }
 
-    connect();
+    void connect();
 
     const handleUnload = () => {
       if (ws) ws.close();
@@ -530,9 +629,11 @@ export function useSocket({
       mounted = false;
       window.removeEventListener("beforeunload", handleUnload);
       if (retryTimer) clearTimeout(retryTimer);
+      if (authTimer) clearTimeout(authTimer);
       if (ws) ws.close();
     };
   }, [!!location, userId]);
+
 
   // Periodic location heartbeat and sync to keep session alive and handle server recycles
   useEffect(() => {

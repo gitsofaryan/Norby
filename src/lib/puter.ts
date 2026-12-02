@@ -8,6 +8,9 @@
  */
 const PUTER_SRC = "https://js.puter.com/v2/";
 
+/** Where Puter keeps its session token in the browser. */
+export const PUTER_TOKEN_KEYS = ["puter.auth.token", "puter.auth.token.v2"];
+
 let pending: Promise<any> | null = null;
 
 /** Starts the download (once) and resolves with the SDK, or null on failure. */
@@ -26,4 +29,44 @@ export function loadPuter(): Promise<any> {
   });
 
   return pending;
+}
+
+/**
+ * Reads the Puter session token so it can be presented to `/api/ws-ticket`.
+ * The token stays in this browser; it is only ever sent to our own origin.
+ */
+export function getPuterSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    for (const key of PUTER_TOKEN_KEYS) {
+      const value = localStorage.getItem(key);
+      if (value) return value;
+    }
+    const match = document.cookie.match(
+      /(?:^|;\s*)puter\.auth\.token(?:\.v2)?=([^;]+)/,
+    );
+    return match ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Asks the Puter SDK to refresh the stored session, then re-reads the token.
+ * Returns null for signed-out visitors (nothing to refresh) so a guest never
+ * downloads the SDK just because a ticket was refused.
+ */
+export async function refreshPuterSession(): Promise<string | null> {
+  if (!getPuterSessionToken()) return null;
+
+  const api = await loadPuter();
+  if (api) {
+    try {
+      await api.auth.getUser();
+    } catch {
+      // An unrecoverable session is handled by the caller stopping reconnects.
+    }
+  }
+
+  return getPuterSessionToken();
 }

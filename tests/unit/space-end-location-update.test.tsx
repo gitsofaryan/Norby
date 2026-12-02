@@ -111,11 +111,22 @@ describe("location_update after a space ends", () => {
       { initialProps: { broadcasting: true } },
     );
 
+    // The hook now asks for a ticket before it opens a socket.
+    await flush();
     expect(sockets).toHaveLength(1);
     const socket = sockets[0];
 
     act(() => {
       socket.open();
+    });
+    await flush();
+
+    // Registration only happens once the server accepts the ticket, so the
+    // first location frame follows `auth_ok` rather than the raw open event.
+    act(() => {
+      socket.onmessage?.({
+        data: JSON.stringify({ type: "auth_ok", user_id: "u1" }),
+      });
     });
     await flush();
 
