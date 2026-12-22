@@ -6,7 +6,8 @@ import { useGeolocation, getDistanceKm } from "@/hooks/useGeolocation";
 import type { GeolocationStatus } from "@/hooks/useGeolocation";
 import { useSocket } from "@/hooks/useSocket";
 import { useWebRTC } from "@/hooks/useWebRTC";
-import { fetchOSRMRoute, RouteData, TransportMode } from "@/lib/routing";
+import { useRoute } from "@/hooks/useRoute";
+import { RouteData, TransportMode } from "@/lib/routing";
 import { globalEventBus } from "@/lib/eventBus";
 import { playSound } from "@/lib/sounds";
 import { MAP_FILTER_KEYWORDS, matchesMapFilterText } from "@/lib/mapFilters";
@@ -318,60 +319,7 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
   const [outgoingCallUserId, setOutgoingCallUserId] = useState<string | null>(null);
 
   // Routing state
-  const [activeRoute, setActiveRoute] = useState<RouteData | null>(null);
-  const [activeRouteMode, setActiveRouteMode] = useState<TransportMode>("foot");
-  const [routingTarget, setRoutingTarget] = useState<{ lat: number; lng: number; name: string } | null>(null);
-  const [isLoadingRoute, setIsLoadingRoute] = useState(false);
-
-  const clearActiveRoute = useCallback(() => {
-    setActiveRoute(null);
-    setRoutingTarget(null);
-  }, []);
-
-  const lastFetchedLocationRef = useRef<{ lat: number; lng: number } | null>(null);
-
-  useEffect(() => {
-    if (!location || !routingTarget) {
-      setActiveRoute(null);
-      lastFetchedLocationRef.current = null;
-      return;
-    }
-
-    // Debounce location updates: only re-fetch route if user moved >50m (0.05km)
-    if (lastFetchedLocationRef.current && activeRoute) {
-      const movedDist = getDistanceKm(
-        location.lat,
-        location.lng,
-        lastFetchedLocationRef.current.lat,
-        lastFetchedLocationRef.current.lng
-      );
-      if (movedDist < 0.05) {
-        return;
-      }
-    }
-
-    let active = true;
-    setIsLoadingRoute(true);
-    fetchOSRMRoute(location.lat, location.lng, routingTarget.lat, routingTarget.lng, activeRouteMode)
-      .then((data) => {
-        if (active) {
-          setActiveRoute(data);
-          lastFetchedLocationRef.current = { lat: location.lat, lng: location.lng };
-          setIsLoadingRoute(false);
-        }
-      })
-      .catch((err) => {
-        console.error("[norby] Route fetch failed:", err);
-        if (active) {
-          setIsLoadingRoute(false);
-          addToast("Failed to calculate route", "default");
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [location?.lat, location?.lng, routingTarget, activeRouteMode]);
+  const { activeRoute, activeRouteMode, setActiveRouteMode, routingTarget, setRoutingTarget, isLoadingRoute, clearActiveRoute } = useRoute(location, addToast);
 
   // Sync selected user drawer with real-time active users updates
   const selectedUserRef = useRef<any>(null);
